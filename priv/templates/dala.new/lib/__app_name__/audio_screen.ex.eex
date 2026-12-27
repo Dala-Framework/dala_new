@@ -13,11 +13,8 @@ defmodule <%= module_name %>.AudioScreen do
     end
 
     screen name: :audio do
-      scroll do
-        background :background
-        column do
-          background :background
-          padding :space_lg
+      scroll background: :background do
+        column background: :background, padding: :space_lg do
           text "Audio Playback", text_size: :lg, text_color: :on_surface, padding: :space_sm
           text "@status_text", text_size: :sm, text_color: :primary, padding: 4
           spacer size: 20
@@ -26,7 +23,7 @@ defmodule <%= module_name %>.AudioScreen do
           button "Stop", background: :surface, text_color: :on_surface, padding: :space_md, fill_width: true, on_tap: :stop
           spacer size: 20
           text "@volume_label", text_size: :sm, text_color: :on_surface, padding: 4
-          slider min_value: 0.0, max_value: 1.0, value: :@volume, on_change: :volume
+          slider min_value: 0.0, max_value: 1.0, value: @volume, on_change: :volume
         end
       end
     end

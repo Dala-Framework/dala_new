@@ -73,6 +73,12 @@ defmodule DalaNew.ProjectGeneratorTest do
     test "app_name is preserved as-is" do
       assert ProjectGenerator.assigns("my_app").app_name == "my_app"
     end
+
+    test "exposes the target dala and dala_dev versions" do
+      a = ProjectGenerator.assigns("my_app")
+      assert a.dala_version == "0.12.0"
+      assert a.dala_dev_version == "0.5.0"
+    end
   end
 
   # ── liveview_phoenix_owned?/3 ────────────────────────────────────────────────
@@ -187,6 +193,20 @@ defmodule DalaNew.ProjectGeneratorTest do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "mix.exs"))
       assert content =~ "defmodule TestApp.MixProject"
+    end
+
+    test "mix.exs pins dala 0.12.0 and dala_dev 0.5.0", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "mix.exs"))
+      assert content =~ ~r/\{:dala,\s+"~> 0\.12\.0"\}/
+      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.5\.0", only: :dev, runtime: false\}/
+    end
+
+    test ".tool-versions pins dala 0.12.0", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, ".tool-versions"))
+      assert content =~ "dala 0.12.0"
+      refute content =~ "dala 0.7.2"
     end
 
     test "generates app.ex", %{tmp: tmp} do
@@ -335,6 +355,124 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "package com.example.test_app"
     end
 
+    test "DalaBridge.kt decodes v4 full-tree frames with canonical validation", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+
+      content =
+        File.read!(Path.join(dir, "android/app/src/main/java/com/example/test_app/DalaBridge.kt"))
+
+      for token <- [
+            "DalaProtocolException",
+            "truncated binary payload",
+            "invalid magic header",
+            "unsupported protocol version",
+            "unsupported protocol flags",
+            "unexpected message type",
+            "limit exceeded: count",
+            "limit exceeded: prop_count",
+            "limit exceeded: children_per_node",
+            "limit exceeded: tree_depth",
+            "duplicate node id",
+            "duplicate property tag",
+            "child id mismatch",
+            "node count mismatch",
+            "truncated child ids",
+            "invalid UTF-8 payload",
+            "unknown interned string id",
+            "StandardCharsets.UTF_8",
+            "layout_hash",
+            "DalaNode(\"column\")",
+            "c.remaining() != 0"
+          ] do
+        assert content =~ token, "missing v4 decoder check: #{token}"
+      end
+    end
+
+    test "DalaBridge.kt kind table matches dala 0.12.0 v4 node kinds", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+
+      content =
+        File.read!(Path.join(dir, "android/app/src/main/java/com/example/test_app/DalaBridge.kt"))
+
+      [body] =
+        Regex.run(~r/private val DALA_KIND_NAMES = arrayOf\(([\s\S]*?)\)/, content,
+          capture: :all_but_first
+        )
+
+      names =
+        Regex.scan(~r/"([^"]+)"/, body, capture: :all_but_first) |> List.flatten()
+
+      assert length(names) == 58
+
+      v4_path = Path.expand("../dala/priv/protocol/v4.json")
+
+      if File.exists?(v4_path) do
+        schema = Jason.decode!(File.read!(v4_path))
+
+        expected =
+          schema["node_kinds"]
+          |> Enum.sort_by(& &1["id"])
+          |> Enum.map(& &1["name"])
+
+        assert names == expected
+      else
+        assert "list" in names
+        assert "progress_bar" in names
+        assert "webview" in names
+        refute "lazy_list" in names
+        refute "progress" in names
+        refute "web_view" in names
+      end
+    end
+
+    test "DalaBridge.kt exposes boolean JNI contract, patch fallback, and non-mutating failure",
+         %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+
+      content =
+        File.read!(Path.join(dir, "android/app/src/main/java/com/example/test_app/DalaBridge.kt"))
+
+      assert content =~ "fun setRootFromBinary(data: ByteArray, transition: String): Boolean"
+      assert content =~ "fun applyPatches(data: ByteArray): Boolean"
+
+      [_, after_apply] =
+        String.split(content, "fun applyPatches(data: ByteArray): Boolean", parts: 2)
+
+      apply_block = String.slice(after_apply, 0, 240)
+      assert apply_block =~ "Log.w(TAG"
+      assert apply_block =~ "return false"
+
+      {decode_idx, _} = :binary.match(content, "val node = decodeDalaBinary(data)")
+      assert content =~ "_rootState.value = RootState(newKey, transition, node)"
+
+      {assign_idx, _} =
+        :binary.match(content, "_rootState.value = RootState(newKey, transition, node)")
+
+      assert assign_idx > decode_idx
+    end
+
+    test "DalaBridge.kt renderer handles canonical component names and legacy aliases",
+         %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+
+      content =
+        File.read!(Path.join(dir, "android/app/src/main/java/com/example/test_app/DalaBridge.kt"))
+
+      assert content =~ ~s("progress", "progress_bar" -> DalaProgress)
+      assert content =~ ~s("lazy_list", "list" -> DalaLazyList)
+      assert content =~ ~s("web_view", "webview" -> DalaWebView)
+
+      for {name, fun} <- [
+            {"dropdown_select", "DalaDropdownSelect"},
+            {"link", "DalaLink"},
+            {"pager", "DalaPager"},
+            {"rich_text", "DalaRichText"},
+            {"swipe_actions", "DalaSwipeActions"}
+          ] do
+        assert content =~ ~r/"#{name}"\s*->\s*#{fun}\(node, m\)/
+      end
+    end
+
     test "app/build.gradle reads local.properties for CMake paths", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "android/app/build.gradle"))
@@ -342,6 +480,23 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "dala.otp_release"
       refute content =~ "dala.otp_build"
       refute content =~ "DALA_OTP_SRC"
+      assert content =~ "CMakeLists.txt"
+      assert content =~ "libdala_beam.so"
+    end
+
+    test "CMakeLists.txt has no deleted C sources and declares Rust jniLibs requirement",
+         %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
+
+      refute content =~ "dala_nif.c"
+      refute content =~ "dala_beam.c"
+      refute content =~ "driver_tab_android.c"
+      assert content =~ "jniLibs/${ANDROID_ABI}"
+      assert content =~ "libdala_beam.so"
+      assert content =~ "libdala_nif.so"
+      assert content =~ "message(WARNING"
+      assert content =~ "beam_jni.c"
     end
 
     test "assigns jni_package escapes underscores correctly" do
@@ -391,6 +546,57 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "DALA_OTP_SRC"
     end
 
+    test "build.sh compiles and links DalaBinaryProtocol.m for protocol v4", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "ios/build.sh"))
+
+      assert content =~
+               ~s(-c "$DALA_DIR/ios/DalaBinaryProtocol.m" -o "$BUILD_DIR/DalaBinaryProtocol.o")
+
+      assert content =~ ~s("$BUILD_DIR/DalaBinaryProtocol.o" \\)
+      assert content =~ "libdala_beam_ios.a"
+      assert content =~ "arm64-apple-ios17.0-simulator"
+      assert content =~ DalaNew.IosBuildSteps.native_compile_and_link("TestApp")
+    end
+
+    test "build.sh has no removed C/ObjC sources or duplicate Rust symbol stubs", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "ios/build.sh"))
+
+      refute content =~ "ios/dala_nif.m"
+      refute content =~ "ios/dala_beam.m"
+      refute content =~ "ios/driver_tab_ios.c"
+      refute content =~ "void dala_start_beam"
+      assert content =~ "void dala_send_tap"
+    end
+
+    test "build.sh only references iOS sources that exist in dala 0.12.0", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "ios/build.sh"))
+
+      sources =
+        Regex.scan(~r/\$DALA_DIR\/ios\/([\w.\-]+)/, content, capture: :all_but_first)
+        |> List.flatten()
+        |> Enum.uniq()
+
+      expected =
+        ~w(DalaNode.m DalaBinaryProtocol.m DalaViewModel.swift DalaRootView.swift DalaDemo-Bridging-Header.h rust)
+
+      assert "DalaBinaryProtocol.m" in sources
+
+      assert Enum.all?(sources, &(&1 in expected)),
+             "unexpected iOS sources: #{inspect(sources -- expected)}"
+
+      dala_dir = System.get_env("DALA_DIR") || Path.expand("../dala")
+
+      if File.dir?(Path.join(dala_dir, "ios")) do
+        for source <- sources do
+          assert File.exists?(Path.join([dala_dir, "ios", source])),
+                 "referenced dala iOS source missing in checkout: ios/#{source}"
+        end
+      end
+    end
+
     test "generates dala.exs config template", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       assert File.exists?(Path.join(dir, "dala.exs"))
@@ -402,6 +608,19 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "dala_dir"
       assert content =~ "elixir_lib"
       refute content =~ "otp_src"
+    end
+
+    test "dala.exs parses for dala_dev 0.5.0 and documents optional elixir_lib", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      path = Path.join(dir, "dala.exs")
+      config = Config.Reader.read!(path)
+      dev = config[:dala_dev]
+      assert is_binary(dev[:dala_dir])
+      assert is_binary(dev[:elixir_lib])
+
+      content = File.read!(path)
+      assert content =~ "Optional"
+      assert content =~ "auto-detects"
     end
 
     test "generates .gitignore", %{tmp: tmp} do
@@ -510,6 +729,34 @@ defmodule DalaNew.ProjectGeneratorTest do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "ios/build.sh"))
       assert content =~ "Elixir.TestApp.App.beam"
+    end
+
+    # ── Storage demo uses public Dala.Storage facade ──────────────────────────
+
+    test "storage_screen.ex uses public Dala.Storage facade with tuple location inputs",
+         %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "lib/test_app/storage_screen.ex"))
+
+      assert content =~ ~s(@test_file "test_app_test.txt")
+      assert content =~ "Dala.Storage.write("
+      assert content =~ ~s({:documents, @test_file})
+      assert content =~ "Dala.Storage.list(:documents)"
+      assert content =~ "Dala.Storage.delete({:documents, @test_file})"
+      refute content =~ "Dala.Storage.Storage"
+      refute content =~ "dir(:documents)"
+      refute content =~ "Path.join(Dala.Storage"
+    end
+
+    test "storage_screen.ex handles structured errors without raising", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "lib/test_app/storage_screen.ex"))
+
+      assert content =~ ~r/\{:error, reason\} ->/
+      assert content =~ ~S|status: "write error: #{format_reason(reason)}"|
+      assert content =~ ~S|status: "list error: #{format_reason(reason)}"|
+      assert content =~ ~S|status: "delete error: #{format_reason(reason)}"|
+      assert content =~ "defp format_reason(reason) when is_atom(reason)"
     end
 
     # ── State persistence ─────────────────────────────────────────────────────
@@ -1269,6 +1516,8 @@ defmodule DalaNew.ProjectGeneratorTest do
         content = File.read!(Path.join(dir, "mix.exs"))
         assert content =~ "path:"
         assert content =~ fake_dala
+        refute content =~ ~s("~> 0.12.0")
+        refute content =~ ~s("~> 0.5.0")
       after
         if prev, do: System.put_env("DALA_DIR", prev), else: System.delete_env("DALA_DIR")
       end

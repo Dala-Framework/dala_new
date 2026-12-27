@@ -1,0 +1,61 @@
+# Liveview Generation Specification
+
+## Purpose
+
+Ensures projects generated with `mix dala.new --liveview` configure and build
+correctly with dala 0.12.0 and dala_dev 0.5.0, including the shared protocol v4
+iOS build steps and dala_dev configuration resolution.
+
+## Requirements
+
+### Requirement: LiveView dala.exs is compatible with dala_dev 0.5.0
+
+A generated LiveView project's `dala.exs` SHALL contain `config :dala_dev` with
+`dala_dir` and optional `elixir_lib`, plus `config :dala` with the derived
+`liveview_port`, `secret_key_base`, and `signing_salt`. `--local` mode SHALL
+pre-fill real local paths; default mode SHALL resolve `dala_dir` to the
+project's `deps/dala` and `elixir_lib` to the generating installation.
+
+#### Scenario: LiveView config parses and resolves
+
+- **WHEN** a LiveView project is generated and `dala.exs` is read with `Config.Reader.read!/1`
+- **THEN** it yields a `:dala_dev` keyword list with `dala_dir` and `elixir_lib`, and a `:dala` keyword list with `liveview_port`, `secret_key_base`, and `signing_salt`
+
+#### Scenario: Local mode pre-fills paths
+
+- **WHEN** `mix dala.new my_app --liveview --local` runs
+- **THEN** `dala.exs` contains the resolved local dala checkout path as `dala_dir`
+
+### Requirement: LiveView iOS build script matches the native dala 0.12.0 build flow
+
+The LiveView-generated `ios/build.sh` SHALL use the same native protocol and
+runtime build steps as the native template: compile and link
+`DalaBinaryProtocol.m`, compile `DalaNode.m` and the Swift view/model sources,
+build and link the Rust iOS static library, and exclude removed dala C/ObjC
+sources. Simulator deployment target settings SHALL match the native template.
+
+#### Scenario: LiveView build script has v4 protocol support
+
+- **WHEN** inspecting `ios/build.sh` in a generated LiveView project
+- **THEN** it contains compile and link entries for `DalaBinaryProtocol.m`, builds/links the Rust iOS static library, and does not reference `dala_nif.m`, `dala_beam.m`, `driver_tab_ios.c`, or other removed sources
+
+#### Scenario: LiveView build script stays in sync with native template
+
+- **WHEN** both native and LiveView templates are rendered for the same app
+- **THEN** their native protocol/renderer compile and link steps are equivalent, differing only by LiveView-specific asset, crypto, and ssl handling
+
+### Requirement: LiveView wiring boots with dala 0.12.0
+
+Generated LiveView bridge files (`DalaScreen`, `DalaApp`, Erlang bootstrap,
+JavaScript hook, layout bridge element) SHALL use dala 0.12.0 public APIs and
+start a Phoenix endpoint plus the Dala WebView screen on the derived port.
+
+#### Scenario: Generated LiveView project compiles
+
+- **WHEN** a generated LiveView project is compiled with local dala 0.12.0 and dala_dev 0.5.0 path dependencies
+- **THEN** `mix compile` succeeds and the generated `DalaScreen`, `DalaApp`, and Erlang entry modules reference existing dala 0.12.0 APIs
+
+#### Scenario: Next steps avoid stale configuration guidance
+
+- **WHEN** `mix dala.new my_app --liveview` prints post-generation instructions
+- **THEN** instructions refer to configuring `dala.exs` via dala_dev 0.5.0 semantics, creating/migrating the database, building assets, and running `mix dala.deploy --native` for the protocol v4 native rebuild

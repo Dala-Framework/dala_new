@@ -15,9 +15,21 @@ endif()
 # (android/app/src/main/jni → ../../../../../). Used to locate deps/.
 set(DALA_DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../deps")
 
-# NOTE: native BEAM/NIF C sources were migrated to Rust (native/dala_nif,
-# native/dala_beam, android/jni/rust). The Rust static libs must be linked here
-# when available. For now we compile only the JNI shim.
+# NOTE: native BEAM/NIF sources were migrated to Rust (native/dala_nif,
+# native/dala_beam, android/jni/rust). This target builds only the generated
+# JNI shim. The dala 0.12 Rust shared libraries must be built/cross-compiled
+# for ${ANDROID_ABI} and placed in android/app/src/main/jniLibs/<abi>/ so
+# Android packages them as lib*.so with the apk_data_file SELinux label.
+set(DALA_JNI_LIBS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
+foreach(DALA_RUST_LIB libdala_beam.so libdala_nif.so)
+    if(NOT EXISTS "${DALA_JNI_LIBS_DIR}/${DALA_RUST_LIB}")
+        message(WARNING
+            "Dala native bridge: ${DALA_JNI_LIBS_DIR}/${DALA_RUST_LIB} is missing for ${ANDROID_ABI}. "
+            "Build/copy the dala 0.12 Rust native libraries into jniLibs/${ANDROID_ABI}/ before installing; "
+            "see dala's build and beam loading guide.")
+    endif()
+endforeach()
+
 add_library(<%= lib_name %> SHARED
     beam_jni.c
 )
@@ -50,7 +62,7 @@ target_link_libraries(<%= lib_name %>
 # ── exqlite / SQLite NIF ──────────────────────────────────────────────────
 # Compiles exqlite's C extension as a separate shared library so the APK
 # packages it in jniLibs/ with the apk_data_file SELinux label, which allows
-# dlopen() from an untrusted_app process. dala_beam.c creates a symlink at
+# dlopen() from an untrusted_app process. The BEAM launcher creates a symlink at
 # <beams_dir>/priv/sqlite3_nif.so → <nativeLibraryDir>/libsqlite3_nif.so
 # before erl_start, so :erlang.load_nif/2 (called from exqlite's on_load)
 # resolves to the correct path via :code.priv_dir(:exqlite).

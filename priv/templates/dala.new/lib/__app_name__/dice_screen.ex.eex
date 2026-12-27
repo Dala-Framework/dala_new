@@ -22,45 +22,32 @@ defmodule <%= module_name %>.DiceScreen do
     end
 
     screen name: :dice_roller do
-      scroll do
-        background :background
-        column do
-          background :background
-          padding :space_md
+      scroll background: :background do
+        column background: :background, padding: :space_md do
           text "🎲  Dice Roller", text_size: :xl, text_color: :on_primary, background: :primary, padding: :space_md
           spacer size: 32
-          box do
-            background :@face_bg
-            padding :space_lg
-            text "@face_text", text_size: 96.0, text_color: :@face_fg, padding: 0
+          box background: @face_bg, padding: :space_lg do
+            text "@face_text", text_size: 96.0, text_color: @face_fg, padding: 0
           end
           spacer size: 24
           button "@roll_label", background: :primary, text_color: :on_primary, text_size: :xl, padding: :space_md, on_tap: :roll
           spacer size: 32
           divider color: :border
           spacer size: 16
-          row do
-            padding 0
-            column do
-              background :surface_raised
-              padding :space_md
+          row padding: 0 do
+            column background: :surface_raised, padding: :space_md do
               text "@total_rolls", text_size: :xl, text_color: :primary, padding: 0
               text "Rolls", text_size: :sm, text_color: :muted, padding: 0
             end
             spacer size: 16
-            column do
-              background :surface_raised
-              padding :space_md
+            column background: :surface_raised, padding: :space_md do
               text "@avg_text", text_size: :xl, text_color: :primary, padding: 0
               text "Average", text_size: :sm, text_color: :muted, padding: 0
             end
           end
-          column do
-            padding 0
+          column padding: 0 do
             text "@history_count", text_size: :sm, text_color: :muted, padding: :space_sm
-            box do
-              background :surface_raised
-              padding :space_md
+            box background: :surface_raised, padding: :space_md do
               text "@history_text", text_size: 28.0, text_color: :on_surface, padding: 0
             end
           end

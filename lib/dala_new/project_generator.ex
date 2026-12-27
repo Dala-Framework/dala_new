@@ -5,6 +5,8 @@
 defmodule DalaNew.ProjectGenerator do
   @executable_files ["ios/build.sh"]
   @executable_static ["android/gradlew"]
+  @dala_version "0.12.0"
+  @dala_dev_version "0.5.0"
 
   @moduledoc """
     Generates a new Dala project from EEx templates in `priv/templates/dala.new/`.
@@ -80,6 +82,8 @@ defmodule DalaNew.ProjectGenerator do
 
     {dala_dep, dala_dev_dep, dala_exs_dala_dir, dala_exs_elixir_lib} = resolve_deps(opts)
 
+    ios_native_compile_link = DalaNew.IosBuildSteps.native_compile_and_link(display_name)
+
     %{
       app_name: app_name,
       module_name: module_name,
@@ -91,8 +95,11 @@ defmodule DalaNew.ProjectGenerator do
       java_path: java_path,
       dala_dep: dala_dep,
       dala_dev_dep: dala_dev_dep,
+      dala_version: @dala_version,
+      dala_dev_version: @dala_dev_version,
       dala_exs_dala_dir: dala_exs_dala_dir,
       dala_exs_elixir_lib: dala_exs_elixir_lib,
+      ios_native_compile_link: ios_native_compile_link,
       liveview_port: liveview_port
     }
   end
@@ -171,8 +178,8 @@ defmodule DalaNew.ProjectGenerator do
 
       {dala_dep, dala_dev_dep, dala_exs_dala_dir, dala_exs_elixir_lib}
     else
-      dala_dep = ~s({:dala,     "~> 0.8.0"})
-      dala_dev_dep = ~s({:dala_dev, "~> 0.8.0", only: :dev, runtime: false})
+      dala_dep = ~s({:dala,     "~> #{@dala_version}"})
+      dala_dev_dep = ~s({:dala_dev, "~> #{@dala_dev_version}", only: :dev, runtime: false})
       dala_exs_dala_dir = "Path.join(File.cwd!(), \"deps/dala\")"
 
       # Resolve from the running Elixir installation at generation time rather

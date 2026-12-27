@@ -40,6 +40,12 @@ cd my_app
 mix dala.install    # first-run setup: download OTP runtime, generate icons, write dala.exs
 ```
 
+Generated projects target **dala 0.12.0** and **dala_dev 0.5.0** (or local
+checkouts with `--local`). dala 0.12.0 uses UI binary protocol v4, which
+changed the native wire format and decode entry points — rebuild the native
+runtime together with the BEAM files using `mix dala.deploy --native` after
+upgrading dala.
+
 ### Options
 
 | Option | Description |
@@ -127,9 +133,14 @@ my_app/
 │   └── app/
 │       └── src/main/
 │           ├── AndroidManifest.xml
-│           └── java/com/dala/my_app/MainActivity.java
+│           └── java/com/example/my_app/
+│               ├── MainActivity.kt
+│               ├── DalaBridge.kt
+│               └── DalaNode.kt
 └── ios/
+    ├── AppDelegate.m
     ├── beam_main.m
+    ├── build.sh
     └── Info.plist
 ```
 
@@ -139,6 +150,14 @@ First deploy (builds the native app and installs it):
 
 ```bash
 mix dala.deploy --native
+```
+
+Protocol v4 requires the native runtime and BEAM files to be rebuilt together
+after upgrading dala (`mix dala.deploy --native`). Subsequent pushes without
+native changes stay fast:
+
+```bash
+mix dala.deploy        # push + restart
 ```
 
 Day-to-day (hot-pushes changed BEAMs, no native rebuild):
@@ -156,7 +175,7 @@ mix dala.connect       # open IEx connected to the running device node
 ```bash
 cd ~/code/dala_new
 mix archive.build                          # produces dala_new-<version>.ez
-mix archive.install dala_new-0.1.27.ez --force
+mix archive.install dala_new-0.5.0.ez --force
 mix archive                                # verify install
 ```
 

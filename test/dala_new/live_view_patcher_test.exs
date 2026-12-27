@@ -357,9 +357,36 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert build_sh() =~ "xor_bytes(A, B) -> xor_bytes(A, B, [])."
     end
 
-    test "copies ssl from host OTP" do
-      assert build_sh() =~ "Copying ssl from host OTP"
-      assert build_sh() =~ "ssl.app"
+    test "creates pure-Erlang ssl shim aligned with dala_dev 0.5.0" do
+      content = build_sh()
+      assert content =~ "Creating ssl shim"
+      assert content =~ "ssl_not_supported"
+      assert content =~ "ssl.app"
+      refute content =~ "Copying ssl from host OTP"
+      refute content =~ "~/.local/share/mise/installs/erlang"
+    end
+
+    test "copies Phoenix OTP standard libraries from host OTP" do
+      content = build_sh()
+      assert content =~ "Copying OTP standard libraries (Phoenix deps)"
+      assert content =~ "copy_otp_lib runtime_tools"
+      assert content =~ "copy_otp_lib asn1"
+      assert content =~ "copy_otp_lib public_key"
+    end
+
+    test "uses shared native protocol v4 compile/link steps" do
+      content = build_sh()
+      shared = DalaNew.IosBuildSteps.native_compile_and_link("MyApp")
+      assert content =~ shared
+      assert content =~ "DalaBinaryProtocol.m"
+      assert content =~ "libdala_beam_ios.a"
+      assert content =~ "arm64-apple-ios17.0-simulator"
+      assert content =~ "--minimum-deployment-target 17.0"
+      refute content =~ "dala_nif.m"
+      refute content =~ "dala_beam.m"
+      refute content =~ "driver_tab_ios.c"
+      refute content =~ "void dala_start_beam"
+      refute content =~ "arm64-apple-ios16.0-simulator"
     end
 
     test "builds and deploys Phoenix static assets" do
@@ -404,6 +431,32 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert content =~ ~s($BEAMS_DIR/dala_logo_light.png)
       assert content =~ ~s($BEAMS_DIR/priv/)
     end
+
+    test "LiveView build.sh only references iOS sources that exist in dala 0.12.0" do
+      content = build_sh()
+
+      sources =
+        Regex.scan(~r/\$DALA_DIR\/ios\/([\w.\-]+)/, content, capture: :all_but_first)
+        |> List.flatten()
+        |> Enum.uniq()
+
+      expected =
+        ~w(DalaNode.m DalaBinaryProtocol.m DalaViewModel.swift DalaRootView.swift DalaDemo-Bridging-Header.h rust)
+
+      assert "DalaBinaryProtocol.m" in sources
+
+      assert Enum.all?(sources, &(&1 in expected)),
+             "unexpected iOS sources: #{inspect(sources -- expected)}"
+
+      dala_dir = System.get_env("DALA_DIR") || Path.expand("../dala")
+
+      if File.dir?(Path.join(dala_dir, "ios")) do
+        for source <- sources do
+          assert File.exists?(Path.join([dala_dir, "ios", source])),
+                 "referenced dala iOS source missing in checkout: ios/#{source}"
+        end
+      end
+    end
   end
 
   # ── dala_exs_content/2 ─────────────────────────────────────────────────────────
@@ -438,6 +491,35 @@ defmodule DalaNew.LiveViewPatcherTest do
     test "starts with import Config" do
       content = LiveViewPatcher.dala_exs_content(~s("/path/to/dala"), ~s("/path/to/elixir/lib"))
       assert content =~ "import Config"
+    end
+
+    test "generated config parses with dala_dev 0.5.0 keys and updated guidance" do
+      content = LiveViewPatcher.dala_exs_content(~s("/p/dala"), ~s("/p/elixir"), 4242)
+
+      path =
+        Path.join(
+          System.tmp_dir!(),
+          "dala_exs_test_#{System.unique_integer([:positive])}.exs"
+        )
+
+      File.write!(path, content)
+
+      try do
+        config = Config.Reader.read!(path)
+        dev = config[:dala_dev]
+        assert dev[:dala_dir] == "/p/dala"
+        assert dev[:elixir_lib] == "/p/elixir"
+
+        dala = config[:dala]
+        assert dala[:liveview_port] == 4242
+        assert is_binary(dala[:secret_key_base]) and dala[:secret_key_base] != ""
+        assert is_binary(dala[:signing_salt]) and dala[:signing_salt] != ""
+      after
+        File.rm(path)
+      end
+
+      assert content =~ "Optional"
+      assert content =~ "auto-detects"
     end
   end
 

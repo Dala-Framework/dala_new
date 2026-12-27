@@ -10,6 +10,9 @@ defmodule Mix.Tasks.Dala.New do
   @moduledoc """
     Creates a new Dala project with Android and iOS boilerplate.
 
+    Default (Hex) generation targets dala 0.12.0 and dala_dev 0.5.0; pass
+    `--local` to point at local dala/dala_dev checkouts instead.
+
         mix dala.new APP_NAME [--liveview] [--ios | --android] [--no-install] [--dest DIR] [--local]
 
     ## Platform selection
@@ -295,6 +298,9 @@ defmodule Mix.Tasks.Dala.New do
 
         mix dala.deploy --native        # first time, or after native code changes
 
+    Protocol v4 requires the native runtime and BEAM files to be rebuilt
+    together. After upgrading dala, always run `mix dala.deploy --native`.
+
     Day-to-day development — just push changed BEAMs, no native rebuild needed:
 
         mix dala.deploy                 # fast push + restart
@@ -347,7 +353,8 @@ defmodule Mix.Tasks.Dala.New do
     #{install_hint}
     Next steps:
 
-    1. Edit dala.exs with your local paths (dala_dir, elixir_lib).
+    1. Edit dala.exs with your local paths (dala_dir; elixir_lib is optional
+       and auto-detected by dala_dev when absent or stale).
     2. Edit android/local.properties with your Android SDK path.
     3. Run first-time setup:
 
@@ -376,6 +383,10 @@ defmodule Mix.Tasks.Dala.New do
     7. Deploy to device (first time — builds native APK/iOS app):
 
         mix dala.deploy --native
+
+    Protocol v4 changed the native wire format and decode entry points, so
+    rebuild the native app together with the BEAM files with
+    `mix dala.deploy --native` after upgrading dala.
 
     The Dala WebView will load your Phoenix app at
     http://127.0.0.1:<liveview_port from dala.exs>/.

@@ -2,6 +2,8 @@ defmodule <%= module_name %>.StorageScreen do
   @moduledoc "Storage demo screen."
   use Dala.Screen
 
+  @test_file "<%= app_name %>_test.txt"
+
   def mount(_params, _session, socket) do
     {:ok, Dala.Socket.assign(socket, status: "idle", files: [])}
   end
@@ -26,25 +28,36 @@ defmodule <%= module_name %>.StorageScreen do
   end
 
   def handle_event(:write, _params, socket) do
-    path = Path.join(Dala.Storage.Storage.dir(:documents), "<%= app_name %>_test.txt")
-    case Dala.Storage.Storage.write(path, "<%= display_name %> storage test\n#{DateTime.utc_now()}") do
-      {:ok, _path}    -> {:noreply, Dala.Socket.assign(socket, status: "written: #{Path.basename(path)}")}
-      {:error, posix} -> {:noreply, Dala.Socket.assign(socket, status: "write error: #{posix}")}
+    case Dala.Storage.write(
+           {:documents, @test_file},
+           "<%= display_name %> storage test\n#{DateTime.utc_now()}"
+         ) do
+      {:ok, _path} ->
+        {:noreply, Dala.Socket.assign(socket, status: "written: #{@test_file}")}
+
+      {:error, reason} ->
+        {:noreply, Dala.Socket.assign(socket, status: "write error: #{format_reason(reason)}")}
     end
   end
 
   def handle_event(:list, _params, socket) do
-    case Dala.Storage.Storage.list(:documents) do
-      {:ok, files}    -> {:noreply, Dala.Socket.assign(socket, files: files, status: "#{length(files)} file(s)")}
-      {:error, posix} -> {:noreply, Dala.Socket.assign(socket, status: "list error: #{posix}")}
+    case Dala.Storage.list(:documents) do
+      {:ok, files} ->
+        {:noreply,
+         Dala.Socket.assign(socket, files: files, status: "#{length(files)} file(s)")}
+
+      {:error, reason} ->
+        {:noreply, Dala.Socket.assign(socket, status: "list error: #{format_reason(reason)}")}
     end
   end
 
   def handle_event(:delete, _params, socket) do
-    path = Path.join(Dala.Storage.Storage.dir(:documents), "<%= app_name %>_test.txt")
-    case Dala.Storage.Storage.delete(path) do
-      :ok             -> {:noreply, Dala.Socket.assign(socket, status: "deleted")}
-      {:error, posix} -> {:noreply, Dala.Socket.assign(socket, status: "delete error: #{posix}")}
+    case Dala.Storage.delete({:documents, @test_file}) do
+      :ok ->
+        {:noreply, Dala.Socket.assign(socket, status: "deleted")}
+
+      {:error, reason} ->
+        {:noreply, Dala.Socket.assign(socket, status: "delete error: #{format_reason(reason)}")}
     end
   end
 
@@ -60,4 +73,7 @@ defmodule <%= module_name %>.StorageScreen do
       end)
     )
   end
+
+  defp format_reason(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp format_reason(reason), do: inspect(reason)
 end

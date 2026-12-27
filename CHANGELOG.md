@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0]
+
+### Changed
+
+- Generated projects now target **dala 0.12.0** and **dala_dev 0.5.0** (Hex
+  constraints `~> 0.12.0` / `~> 0.5.0`; `--local` still emits `path:` deps).
+- Updated `.tool-versions` template to `dala 0.12.0` and aligned `dala.exs`
+  guidance with dala_dev 0.5.0 (optional `elixir_lib`, auto-detected when
+  absent or stale).
+- iOS simulator build scripts for native and LiveView projects share native
+  compile/link steps: `DalaBinaryProtocol.m` is compiled and linked for UI
+  binary protocol v4, Rust iOS staticlib is linked, and references to removed
+  C/ObjC sources are gone. LiveView deployment target aligned to iOS 17.
+- Android `DalaBridge` decodes protocol v4 full-tree frames (12-byte header,
+  layout hash, TLV properties, canonical 58 kinds), exposes boolean
+  `setRootFromBinary` matching the Rust JNI contract, reports incremental
+  patches unsupported for full-tree fallback, and renders current component
+  type names plus legacy aliases.
+- Generated storage demo uses the public `Dala.Storage` facade with
+  `{location, relative_path}` inputs and structured error handling.
+- Generator help, README, and CHANGELOG document the protocol v4 native rebuild
+  requirement (`mix dala.deploy --native`).
+
+### Fixed
+
+- Generated native `dala.exs` is valid Config syntax (the commented
+  `config :dala` block no longer leaves a dangling comma).
+
 ## [0.4.0]
 
 ### Added

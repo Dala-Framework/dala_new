@@ -166,7 +166,9 @@ defmodule DalaNew.LiveViewPatcher do
       # Path to the dala library repo (native source files for iOS/Android builds).
       dala_dir: #{dala_exs_dala_dir},
 
-      # Path to your Elixir lib dir (e.g. ~/.local/share/mise/installs/elixir/1.18.4-otp-28/lib).
+      # Optional — dala_dev auto-detects the Elixir lib dir from the running
+      # installation when this is absent or stale. Uncomment to pin an explicit
+      # path (e.g. ~/.local/share/mise/installs/elixir/1.19.5-otp-28/lib).
       elixir_lib: #{dala_exs_elixir_lib}
 
     config :dala,
@@ -769,9 +771,12 @@ defmodule DalaNew.LiveViewPatcher do
   Generates the LiveView-specific `ios/build.sh` content.
 
   Key differences from the native build.sh:
+  - Uses the shared `DalaNew.IosBuildSteps.native_compile_and_link/1` section so
+    protocol v4 (`DalaBinaryProtocol.m`), Swift sources, Rust staticlib, and
+    iOS 17 simulator target match the native template
   - Copies ALL compiled deps (Phoenix, Plug, Bandit, etc.) with a glob loop
-  - Ships a full crypto shim: pbkdf2_hmac/5, exor/2, HMAC-MD5 via erlang:md5/1
-  - Copies pure-Erlang ssl beams from host OTP (thousand_island requires :ssl)
+  - Ships crypto and ssl shims aligned with dala_dev 0.5.0 (iOS OTP has no
+    OpenSSL); copies runtime_tools/asn1/public_key from the host OTP
   - Builds and deploys JS/CSS assets to BEAMS_DIR/priv/static/ so Plug.Static
     can serve them (code:priv_dir(:app) resolves relative to the flat BEAMS_DIR)
   - No exqlite NIF cross-compile (no Ecto in LiveView projects)
@@ -807,7 +812,7 @@ defmodule DalaNew.LiveViewPatcher do
 
     BEAMS_DIR="$OTP_ROOT/#{app_name}"
     SDKROOT=$(xcrun -sdk iphonesimulator --show-sdk-path)
-    CC="xcrun -sdk iphonesimulator cc -arch arm64 -mios-simulator-version-min=16.0 -isysroot $SDKROOT"
+    CC="xcrun -sdk iphonesimulator cc -arch arm64 -mios-simulator-version-min=17.0 -isysroot $SDKROOT"
 
     IFLAGS="-I$OTP_ROOT/$ERTS_VSN/include \\
             -I$OTP_ROOT/$ERTS_VSN/include/aarch64-apple-iossimulator \\
@@ -870,6 +875,31 @@ defmodule DalaNew.LiveViewPatcher do
     # resolves correctly alongside other Elixir stdlib beams.
     cp "$ELIXIR_LIB/eex/ebin/"*.beam  "$BEAMS_DIR/"
     cp "$ELIXIR_LIB/eex/ebin/eex.app" "$BEAMS_DIR/"
+
+    # Phoenix and its deps require several OTP standard libraries beyond what
+    # the Dala iOS OTP tarball bundles. Copy them from the host OTP installation.
+    # - runtime_tools: listed in Phoenix apps' extra_applications
+    # - asn1: required by public_key (asn1rt_nif is already statically linked)
+    # - public_key: required by Phoenix for cookie/cert infrastructure
+    copy_otp_lib() {
+        local APP="$1"
+        local SRC
+        SRC=$(elixir -e "IO.puts(:code.lib_dir(:${APP}))" 2>/dev/null)
+        if [ -n "$SRC" ] && [ -d "$SRC/ebin" ]; then
+            local VSN
+            VSN=$(basename "$SRC")
+            mkdir -p "$OTP_ROOT/lib/$VSN/ebin"
+            cp "$SRC/ebin/"*.beam "$OTP_ROOT/lib/$VSN/ebin/"
+            cp "$SRC/ebin/${APP}.app" "$OTP_ROOT/lib/$VSN/ebin/"
+            echo "  + $VSN"
+        else
+            echo "  ! $APP not found on host — skipping"
+        fi
+    }
+    echo "=== Copying OTP standard libraries (Phoenix deps) ==="
+    copy_otp_lib runtime_tools
+    copy_otp_lib asn1
+    copy_otp_lib public_key
 
     echo "=== Installing crypto shim (iOS OTP has no OpenSSL) ==="
     # phoenix and plug_crypto list :crypto as a required OTP application.
@@ -940,22 +970,76 @@ defmodule DalaNew.LiveViewPatcher do
     APPEOF
     rm -rf "$CRYPTO_TMP"
 
-    echo "=== Copying ssl from host OTP (pure Erlang — BEAM is platform-neutral) ==="
+    echo "=== Creating ssl shim (HTTP-only; matches dala_dev 0.5.0) ==="
     # thousand_island lists :ssl as a required OTP application.
-    # ssl is implemented entirely in Erlang (no NIFs), so the host macOS .beam
-    # files run identically on the iOS simulator.
-    # For HTTP-only Phoenix at loopback, ssl starts but no TLS sockets are opened.
-    HOST_SSL_DIR=$(ls -d ~/.local/share/mise/installs/erlang/*/lib/ssl-* 2>/dev/null | sort -V | tail -1)
-    if [ -n "$HOST_SSL_DIR" ]; then
-        cp "$HOST_SSL_DIR/ebin/"*.beam "$BEAMS_DIR/"
-        cp "$HOST_SSL_DIR/ebin/ssl.app" "$BEAMS_DIR/"
-        echo "* ssl copied from $HOST_SSL_DIR"
-    else
-        echo "WARNING: ssl not found in host OTP — thousand_island may fail to start"
-    fi
+    # The iOS OTP build does not include OpenSSL, so provide a pure-Erlang stub
+    # that satisfies application startup; HTTP loopback never opens TLS sockets.
+    SSL_TMP=$(mktemp -d)
+    cat > "$SSL_TMP/ssl.erl" << 'SSLEOF'
+    -module(ssl).
+    -behaviour(application).
+    -export([start/2, stop/1, start/0, stop/0,
+             connect/3, connect/4, connect/5,
+             listen/2, accept/2, accept/3,
+             close/1, send/2, recv/2, recv/3,
+             controlling_process/2, getopts/2, setopts/2,
+             peername/1, sockname/1, peercert/1,
+             negotiated_protocol/1, cipher_suites/0,
+             cipher_suites/2, cipher_suites/3,
+             versions/0, format_error/1,
+             clear_pem_cache/0, handshake/1, handshake/2, handshake/3,
+             handshake_continue/2, handshake_continue/3,
+             handshake_cancel/1, shutdown/2,
+             transport_info/1, connection_information/1,
+             connection_information/2]).
+    start(_Type, _Args) ->
+        Pid = spawn(fun() -> receive stop -> ok end end),
+        {ok, Pid}.
+    stop(_State) -> ok.
+    start() -> ok.
+    stop() -> ok.
+    connect(_, _, _) -> {error, ssl_not_supported}.
+    connect(_, _, _, _) -> {error, ssl_not_supported}.
+    connect(_, _, _, _, _) -> {error, ssl_not_supported}.
+    listen(_, _) -> {error, ssl_not_supported}.
+    accept(_, _) -> {error, ssl_not_supported}.
+    accept(_, _, _) -> {error, ssl_not_supported}.
+    close(_) -> ok.
+    send(_, _) -> {error, closed}.
+    recv(_, _) -> {error, closed}.
+    recv(_, _, _) -> {error, closed}.
+    controlling_process(_, _) -> ok.
+    getopts(_, _) -> {ok, []}.
+    setopts(_, _) -> ok.
+    peername(_) -> {error, ssl_not_supported}.
+    sockname(_) -> {error, ssl_not_supported}.
+    peercert(_) -> {error, ssl_not_supported}.
+    negotiated_protocol(_) -> {error, ssl_not_supported}.
+    cipher_suites() -> [].
+    cipher_suites(_, _) -> [].
+    cipher_suites(_, _, _) -> [].
+    versions() -> [].
+    format_error(_) -> "ssl not available on iOS (HTTP-only)".
+    clear_pem_cache() -> ok.
+    handshake(_) -> {error, ssl_not_supported}.
+    handshake(_, _) -> {error, ssl_not_supported}.
+    handshake(_, _, _) -> {error, ssl_not_supported}.
+    handshake_continue(_, _) -> {error, ssl_not_supported}.
+    handshake_continue(_, _, _) -> {error, ssl_not_supported}.
+    handshake_cancel(_) -> ok.
+    shutdown(_, _) -> ok.
+    transport_info(_) -> {error, ssl_not_supported}.
+    connection_information(_) -> {error, ssl_not_supported}.
+    connection_information(_, _) -> {error, ssl_not_supported}.
+    SSLEOF
+    erlc -o "$BEAMS_DIR" "$SSL_TMP/ssl.erl"
+    cat > "$BEAMS_DIR/ssl.app" << 'SSLAPPEOF'
+    {application,ssl,[{modules,[ssl]},{applications,[kernel,stdlib,crypto,public_key]},{description,"SSL shim for iOS (HTTP-only)"},{registered,[]},{vsn,"11.2"},{mod,{ssl,[]}}]}.
+    SSLAPPEOF
+    rm -rf "$SSL_TMP"
 
     # ── Sync OTP runtime to the simulator's runtime dir ──────────────────────────
-    # dala_beam.m reads DALA_SIM_RUNTIME_DIR (passed by `mix dala.deploy` via
+    # The Rust BEAM launcher reads DALA_SIM_RUNTIME_DIR (passed by `mix dala.deploy` via
     # simctl's SIMCTL_CHILD_* mechanism) to find the OTP runtime at startup.
     # Default lives under ~/.dala/runtime/ios-sim so `mix dala.cache` can list and
     # clean it. Override with DALA_SIM_RUNTIME_DIR in the calling environment.
@@ -992,63 +1076,7 @@ defmodule DalaNew.LiveViewPatcher do
     ls "$BEAMS_DIR/Elixir.#{module_name}.DalaApp.beam"
     ls "$BEAMS_DIR/Elixir.#{module_name}.DalaScreen.beam"
 
-    # ── Compile C/ObjC/Swift ──────────────────────────────────────────────────────
-    echo "=== Compiling native sources ==="
-    BUILD_DIR=$(mktemp -d)
-    SWIFT_BRIDGING="$DALA_DIR/ios/DalaDemo-Bridging-Header.h"
-
-    $CC -fobjc-arc -fmodules $IFLAGS \\
-        -c "$DALA_DIR/ios/DalaNode.m" -o "$BUILD_DIR/DalaNode.o"
-
-    xcrun -sdk iphonesimulator swiftc \\
-        -target arm64-apple-ios16.0-simulator \\
-        -module-name #{display_name} \\
-        -emit-objc-header -emit-objc-header-path "$BUILD_DIR/DalaApp-Swift.h" \\
-        -import-objc-header "$SWIFT_BRIDGING" \\
-        -I "$DALA_DIR/ios" \\
-        -parse-as-library \\
-        -wmo \\
-        "$DALA_DIR/ios/DalaViewModel.swift" \\
-        "$DALA_DIR/ios/DalaRootView.swift" \\
-        -c -o "$BUILD_DIR/swift_dala.o"
-
-    $CC -fobjc-arc -fmodules $IFLAGS \\
-        -I "$BUILD_DIR" \\
-        -DSTATIC_ERLANG_NIF \\
-        -c "$DALA_DIR/ios/dala_nif.m"   -o "$BUILD_DIR/dala_nif.o"
-
-    $CC -fobjc-arc -fmodules $IFLAGS \\
-        -c "$DALA_DIR/ios/dala_beam.m"  -o "$BUILD_DIR/dala_beam.o"
-
-    $CC $IFLAGS \\
-        -c "$DALA_DIR/ios/driver_tab_ios.c" -o "$BUILD_DIR/driver_tab_ios.o"
-
-    $CC -fobjc-arc -fmodules $IFLAGS \\
-        -I "$BUILD_DIR" \\
-        -c ios/AppDelegate.m  -o "$BUILD_DIR/AppDelegate.o"
-
-    $CC -fobjc-arc -fmodules $IFLAGS \\
-        -c ios/beam_main.m    -o "$BUILD_DIR/beam_main.o"
-
-    # ── Link ───────────────────────────────────────────────────────────────────────
-    echo "=== Linking #{display_name} binary ==="
-    xcrun -sdk iphonesimulator swiftc \\
-        -target arm64-apple-ios16.0-simulator \\
-        "$BUILD_DIR/driver_tab_ios.o" \\
-        "$BUILD_DIR/DalaNode.o" \\
-        "$BUILD_DIR/swift_dala.o" \\
-        "$BUILD_DIR/dala_nif.o" \\
-        "$BUILD_DIR/dala_beam.o" \\
-        "$BUILD_DIR/AppDelegate.o" \\
-        "$BUILD_DIR/beam_main.o" \\
-        $LIBS \\
-        -lz -lc++ -lpthread \\
-        -Xlinker -framework -Xlinker UIKit \\
-        -Xlinker -framework -Xlinker Foundation \\
-        -Xlinker -framework -Xlinker CoreGraphics \\
-        -Xlinker -framework -Xlinker QuartzCore \\
-        -Xlinker -framework -Xlinker SwiftUI \\
-        -o "$BUILD_DIR/#{display_name}"
+    #{DalaNew.IosBuildSteps.native_compile_and_link(display_name)}
 
     # ── Bundle + install ───────────────────────────────────────────────────────────
     echo "=== Building .app bundle ==="
@@ -1062,7 +1090,7 @@ defmodule DalaNew.LiveViewPatcher do
         xcrun actool ios/Assets.xcassets \\
             --compile "$APP" \\
             --platform iphonesimulator \\
-            --minimum-deployment-target 16.0 \\
+            --minimum-deployment-target 17.0 \\
             --app-icon AppIcon \\
             --output-partial-info-plist "$ACTOOL_PLIST" \\
             2>/dev/null || true

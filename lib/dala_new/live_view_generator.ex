@@ -217,10 +217,9 @@ defmodule DalaNew.LiveViewGenerator do
          #    migration, three LiveViews, and patch router + application.ex + configs.
          :ok <- inject_ecto_sqlite3_dep(project_dir),
          :ok <- patch_config_for_ecto(project_dir, app_name, module_name),
-         :ok <- generate_notes_app(project_dir, app_name, module_name),
-         # 10. Overwrite ios/build.sh with the LiveView-specific version
-         :ok <- overwrite_liveview_build_sh(project_dir, app_name, module_name) do
-      :ok
+         :ok <- generate_notes_app(project_dir, app_name, module_name) do
+      # 10. Overwrite ios/build.sh with the LiveView-specific version
+      overwrite_liveview_build_sh(project_dir, app_name, module_name)
     end
   end
 
@@ -294,30 +293,38 @@ defmodule DalaNew.LiveViewGenerator do
 
     if File.exists?(path) do
       content = File.read!(path)
-
-      unless String.contains?(content, "ecto_sqlite3") do
-        patched =
-          Regex.replace(
-            ~r/(defp deps do\s*\[)/,
-            content,
-            ~s[\\1\n      {:ecto_sqlite3, "~> 0.18"},],
-            global: false
-          )
-
-        if patched == content do
-          Mix.shell().error(
-            "WARNING: could not inject ecto_sqlite3 into #{path} — " <>
-              "the `defp deps do [` pattern did not match. phx.new output may have changed."
-          )
-        else
-          File.write!(path, patched)
-          Mix.shell().info([:green, "* patch ", :reset, path, " (added ecto_sqlite3)"])
-        end
-      end
-
+      maybe_patch_mix_deps(path, content)
       :ok
     else
       {:error, "mix.exs not found in #{project_dir} — cannot inject ecto_sqlite3"}
+    end
+  end
+
+  defp maybe_patch_mix_deps(path, content) do
+    if String.contains?(content, "ecto_sqlite3") do
+      :ok
+    else
+      patch_mix_deps(path, content)
+    end
+  end
+
+  defp patch_mix_deps(path, content) do
+    patched =
+      Regex.replace(
+        ~r/(defp deps do\s*\[)/,
+        content,
+        ~s[\\1\n      {:ecto_sqlite3, "~> 0.18"},],
+        global: false
+      )
+
+    if patched == content do
+      Mix.shell().error(
+        "WARNING: could not inject ecto_sqlite3 into #{path} — " <>
+          "the `defp deps do [` pattern did not match. phx.new output may have changed."
+      )
+    else
+      File.write!(path, patched)
+      Mix.shell().info([:green, "* patch ", :reset, path, " (added ecto_sqlite3)"])
     end
   end
 
@@ -332,8 +339,8 @@ defmodule DalaNew.LiveViewGenerator do
     test_port = port + 2
 
     [
-      {"config/dev.exs", ~r/(port:\s*)/, "port: #{port}, ", "dev port → #{port}"},
-      {"config/test.exs", ~r/(port:\s*)/, "port: #{test_port}, ", "test port → #{test_port}"},
+      {"config/dev.exs", ~r/port:\s*\d+/, "port: #{port}", "dev port → #{port}"},
+      {"config/test.exs", ~r/port:\s*\d+/, "port: #{test_port}", "test port → #{test_port}"},
       {"config/runtime.exs", ~r/System\.get_env\("PORT"\) \|\| "4000"/,
        "System.get_env(\"PORT\") || \"#{port}\"", "runtime PORT default 4000 → #{port}"}
     ]
@@ -379,57 +386,80 @@ defmodule DalaNew.LiveViewGenerator do
     dev_exs = Path.join([project_dir, "config", "dev.exs"])
 
     if File.exists?(config_exs) do
-      content = File.read!(config_exs)
-
-      unless String.contains?(content, "ecto_repos") do
-        ecto_config = """
-
-        config :#{app_name},
-          ecto_repos: [#{module_name}.Repo],
-          generators: [timestamp_type: :utc_datetime]
-        """
-
-        patched =
-          String.replace(content, "import_config", ecto_config <> "\nimport_config",
-            global: false
-          )
-
-        if patched == content do
-          Mix.shell().error(
-            "WARNING: could not add ecto_repos to #{config_exs} — " <>
-              "no `import_config` line found."
-          )
-        else
-          File.write!(config_exs, patched)
-
-          Mix.shell().info([
-            :green,
-            "* patch ",
-            :reset,
-            config_exs,
-            " (added ecto_repos)"
-          ])
-        end
-      end
+      patch_config_exs_for_ecto(config_exs, app_name, module_name)
     end
 
     if File.exists?(dev_exs) do
-      content = File.read!(dev_exs)
-
-      unless String.contains?(content, "#{module_name}.Repo") do
-        repo_config = """
-
-        config :#{app_name}, #{module_name}.Repo,
-          database: Path.expand("../priv/repo/#{app_name}_dev.db", __DIR__),
-          pool_size: 5
-        """
-
-        File.write!(dev_exs, content <> repo_config)
-        Mix.shell().info([:green, "* patch ", :reset, dev_exs, " (added Repo dev config)"])
-      end
+      patch_dev_exs_for_repo(dev_exs, app_name, module_name)
     end
+  end
 
-    :ok
+  defp patch_config_exs_for_ecto(path, app_name, module_name) do
+    content = File.read!(path)
+
+    if String.contains?(content, "ecto_repos") do
+      :ok
+    else
+      insert_config_exs_repo(path, content, app_name, module_name)
+    end
+  end
+
+  defp insert_config_exs_repo(path, content, app_name, module_name) do
+    ecto_config = """
+
+    config :#{app_name},
+      ecto_repos: [#{module_name}.Repo],
+      generators: [timestamp_type: :utc_datetime]
+    """
+
+    patched =
+      String.replace(content, "import_config", ecto_config <> "\nimport_config", global: false)
+
+    if patched == content do
+      Mix.shell().error(
+        "WARNING: could not add ecto_repos to #{path} — no `import_config` line found."
+      )
+    else
+      File.write!(path, patched)
+      Mix.shell().info([:green, "* patch ", :reset, path, " (added ecto_repos)"])
+    end
+  end
+
+  defp patch_dev_exs_for_repo(path, app_name, module_name) do
+    content = File.read!(path)
+
+    if String.contains?(content, "#{module_name}.Repo") do
+      :ok
+    else
+      insert_dev_repo_config(path, content, app_name, module_name)
+    end
+  end
+
+  defp insert_dev_repo_config(path, content, app_name, module_name) do
+    repo_config = """
+    config :#{app_name}, #{module_name}.Repo,
+      database: Path.expand("../#{app_name}_dev.db", __DIR__),
+      pool_size: 5,
+      show_sensitive_data_on_connection_error: true
+
+    """
+
+    patched =
+      String.replace(
+        content,
+        "config :#{app_name}, #{module_name}Web.Endpoint,",
+        repo_config <> "config :#{app_name}, #{module_name}Web.Endpoint,",
+        global: false
+      )
+
+    if patched == content do
+      Mix.shell().error(
+        "WARNING: could not add Repo config to #{path} — Endpoint config line not found."
+      )
+    else
+      File.write!(path, patched)
+      Mix.shell().info([:green, "* patch ", :reset, path, " (added Repo dev config)"])
+    end
   end
 
   defp generate_notes_app(project_dir, app_name, module_name) do
@@ -530,34 +560,7 @@ defmodule DalaNew.LiveViewGenerator do
     path = Path.join([project_dir, "lib", app_name, "application.ex"])
 
     if File.exists?(path) do
-      content = File.read!(path)
-
-      unless String.contains?(content, "#{module_name}.Repo") do
-        patched =
-          String.replace(
-            content,
-            "#{module_name}Web.Endpoint",
-            "#{module_name}.Repo,\n      #{module_name}Web.Endpoint",
-            global: false
-          )
-
-        if patched == content do
-          Mix.shell().error(
-            "WARNING: could not add Repo to supervision tree in #{path} — " <>
-              "`#{module_name}Web.Endpoint` not found."
-          )
-        else
-          File.write!(path, patched)
-
-          Mix.shell().info([
-            :green,
-            "* patch ",
-            :reset,
-            path,
-            " (added Repo to supervision tree)"
-          ])
-        end
-      end
+      insert_repo_in_application(path, module_name)
     else
       Mix.shell().error(
         "WARNING: #{path} not found — Repo was not added to the supervision tree."
@@ -565,6 +568,36 @@ defmodule DalaNew.LiveViewGenerator do
     end
 
     :ok
+  end
+
+  defp insert_repo_in_application(path, module_name) do
+    content = File.read!(path)
+
+    if String.contains?(content, "#{module_name}.Repo") do
+      :ok
+    else
+      do_insert_repo_in_application(path, content, module_name)
+    end
+  end
+
+  defp do_insert_repo_in_application(path, content, module_name) do
+    patched =
+      String.replace(
+        content,
+        "#{module_name}Web.Endpoint",
+        "#{module_name}.Repo,\n      #{module_name}Web.Endpoint",
+        global: false
+      )
+
+    if patched == content do
+      Mix.shell().error(
+        "WARNING: could not add Repo to supervision tree in #{path} — " <>
+          "`#{module_name}Web.Endpoint` not found."
+      )
+    else
+      File.write!(path, patched)
+      Mix.shell().info([:green, "* patch ", :reset, path, " (added Repo to supervision tree)"])
+    end
   end
 
   defp overwrite_liveview_build_sh(project_dir, app_name, module_name) do
@@ -586,48 +619,47 @@ defmodule DalaNew.LiveViewGenerator do
   end
 
   defp patch_mix_exs_erlc(project_dir) do
-    # Phoenix projects don't compile .erl files by default. We need to add:
-    #   erlc_paths: ["src"]
-    # to the project/0 function so the Erlang bootstrap is compiled.
+    # The native template's mix.exs.eex includes erlc_paths: ["src"] so the
+    # Erlang bootstrap compiles. phx.new's mix.exs does not — add it.
+    # We also add erlc_options: [:debug_info] which is harmless and matches
+    # standard practice.
     path = Path.join(project_dir, "mix.exs")
 
     if File.exists?(path) do
-      content = File.read!(path)
-
-      if String.contains?(content, "erlc_paths") do
-        Mix.shell().info("  * skip #{path} (erlc_paths already set)")
-      else
-        patched =
-          Regex.replace(
-            ~r/(def project do\s*\[)/,
-            content,
-            "\\1\n      erlc_paths: [\"src\"],\n      erlc_options: [:debug_info],",
-            global: false
-          )
-
-        if patched == content do
-          Mix.shell().error(
-            "WARNING: could not add erlc_paths to #{path} — " <>
-              "`def project do [` pattern did not match."
-          )
-        else
-          File.write!(path, patched)
-
-          Mix.shell().info([
-            :green,
-            "* patch ",
-            :reset,
-            path,
-            " (added erlc_paths: [\"src\"])",
-            :reset
-          ])
-        end
-      end
-
-      :ok
+      do_patch_mix_exs_erlc(path, File.read!(path))
     else
       {:error, "mix.exs not found in #{project_dir} — cannot add erlc_paths"}
     end
+  end
+
+  defp do_patch_mix_exs_erlc(path, content) do
+    if String.contains?(content, "erlc_paths") do
+      Mix.shell().info("  * skip #{path} (erlc_paths already set)")
+      :ok
+    else
+      insert_erlc_paths(path, content)
+    end
+  end
+
+  defp insert_erlc_paths(path, content) do
+    patched =
+      Regex.replace(
+        ~r/(def project do\s*\[)/,
+        content,
+        "\\1\n      erlc_paths: [\"src\"],\n      erlc_options: [:debug_info],",
+        global: false
+      )
+
+    if patched == content do
+      Mix.shell().error(
+        "WARNING: could not add erlc_paths to #{path} — `def project do [` pattern did not match."
+      )
+    else
+      File.write!(path, patched)
+      Mix.shell().info([:green, "* patch ", :reset, path, " (added erlc_paths: [\"src\"])"])
+    end
+
+    :ok
   end
 
   defp patch_gitignore(project_dir) do

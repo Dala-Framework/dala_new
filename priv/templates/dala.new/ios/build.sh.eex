@@ -27,8 +27,8 @@ BEAMS_DIR="$OTP_ROOT/<%= app_name %>"
 SDKROOT=$(xcrun -sdk iphonesimulator --show-sdk-path)
 CC="xcrun -sdk iphonesimulator cc -arch arm64 -mios-simulator-version-min=17.0 -isysroot $SDKROOT"
 
-IFLAGS="-I$OTP_ROOT/$ERTS_VSN/include \\
-        -I$OTP_ROOT/$ERTS_VSN/include/aarch64-apple-iossimulator \\
+IFLAGS="-I$OTP_ROOT/$ERTS_VSN/include \
+        -I$OTP_ROOT/$ERTS_VSN/include/aarch64-apple-iossimulator \
         -I$DALA_DIR/ios"
 
 LIBS="
@@ -157,14 +157,14 @@ cp "$ELIXIR_LIB/logger/ebin/"*.beam  "$OTP_ROOT/lib/logger/ebin/"
 cp "$ELIXIR_LIB/logger/ebin/logger.app" "$OTP_ROOT/lib/logger/ebin/"
 
 echo "=== Copying EEx stdlib (required by Ecto) ==="
-# EEx is part of Elixir but not added to the code path by dala_beam.m.
+# EEx is part of Elixir but not added to the code path by the BEAM launcher.
 # Copy its beams + app into the flat BEAMS_DIR so code:where_is_file("eex.app")
 # resolves correctly and Application.ensure_all_started(:ecto_sqlite3) can start it.
 cp -f "$ELIXIR_LIB/eex/ebin/"*.beam  "$BEAMS_DIR/"
 cp -f "$ELIXIR_LIB/eex/ebin/eex.app" "$BEAMS_DIR/"
 
 # ── Sync OTP runtime to the simulator's runtime dir ──────────────────────────
-# dala_beam.m reads DALA_SIM_RUNTIME_DIR (passed by `mix dala.deploy` via
+# The Rust BEAM launcher reads DALA_SIM_RUNTIME_DIR (passed by `mix dala.deploy` via
 # simctl's SIMCTL_CHILD_* mechanism) to find the OTP runtime at startup.
 # Default lives under ~/.dala/runtime/ios-sim so `mix dala.cache` can list and
 # clean it. Override with DALA_SIM_RUNTIME_DIR in the calling environment.
@@ -195,77 +195,7 @@ echo "=== Spot-check ==="
 ls "$BEAMS_DIR/Elixir.<%= module_name %>.App.beam"
 ls "$BEAMS_DIR/Elixir.<%= module_name %>.HomeScreen.beam"
 
-# ── Compile C/ObjC/Swift ──────────────────────────────────────────────────────
-echo "=== Compiling native sources ==="
-BUILD_DIR=$(mktemp -d)
-SWIFT_BRIDGING="$DALA_DIR/ios/DalaDemo-Bridging-Header.h"
-
-$CC -fobjc-arc -fmodules $IFLAGS \\
-    -c "$DALA_DIR/ios/DalaNode.m" -o "$BUILD_DIR/DalaNode.o"
-
-xcrun -sdk iphonesimulator swiftc \
-    -target arm64-apple-ios17.0-simulator \
-    -module-name <%= display_name %> \
-    -emit-objc-header -emit-objc-header-path "$BUILD_DIR/DalaApp-Swift.h" \
-    -import-objc-header "$SWIFT_BRIDGING" \\
-    -I "$DALA_DIR/ios" \
-    -parse-as-library \
-    -wmo \
-    "$DALA_DIR/ios/DalaViewModel.swift" \
-    "$DALA_DIR/ios/DalaRootView.swift" \
-    -c -o "$BUILD_DIR/swift_dala.o"
-
-# Legacy ObjC/C NIF+BEAM launcher sources were migrated to Rust.
-# Build the iOS Rust static library (provides BEAM launcher bridge symbols).
-RUST_IOS_LIB=""
-if [ -d "$DALA_DIR/ios/rust" ]; then
-    echo "=== Building iOS Rust staticlib ==="
-    (cd "$DALA_DIR/ios/rust" && cargo build --release --target aarch64-apple-ios-sim --lib 2>/dev/null || cargo build --release --lib)
-    RUST_IOS_LIB=$(ls "$DALA_DIR/ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a" \
-        "$DALA_DIR/ios/rust/target/release/libdala_beam_ios.a" 2>/dev/null | head -1 || true)
-fi
-
-# Minimal C stub for symbols previously provided by deleted C/ObjC files.
-cat > "$BUILD_DIR/dala_legacy_stubs.c" << 'STUB'
-void dala_ui_cache_class(void *env, const char *name) { (void)env; (void)name; }
-void dala_init_bridge(void *env, void *activity) { (void)env; (void)activity; }
-void dala_start_beam(const char *app_module) { (void)app_module; }
-void dala_send_tap(int handle) { (void)handle; }
-void dala_send_change_str(int handle, const char *value) { (void)handle; (void)value; }
-void dala_send_change_bool(int handle, int value) { (void)handle; (void)value; }
-void dala_send_change_float(int handle, double value) { (void)handle; (void)value; }
-STUB
-$CC $IFLAGS -c "$BUILD_DIR/dala_legacy_stubs.c" -o "$BUILD_DIR/dala_legacy_stubs.o"
-
-$CC -fobjc-arc -fmodules $IFLAGS \
-    -I "$BUILD_DIR" \
-    -c ios/AppDelegate.m  -o "$BUILD_DIR/AppDelegate.o"
-
-$CC -fobjc-arc -fmodules $IFLAGS \
-    -c ios/beam_main.m    -o "$BUILD_DIR/beam_main.o"
-
-# ── Link ───────────────────────────────────────────────────────────────────────
-echo "=== Linking <%= display_name %> binary ==="
-RUST_LINK_ARGS=""
-if [ -n "$RUST_IOS_LIB" ] && [ -f "$RUST_IOS_LIB" ]; then
-    RUST_LINK_ARGS="$RUST_IOS_LIB"
-fi
-xcrun -sdk iphonesimulator swiftc \
-    -target arm64-apple-ios17.0-simulator \
-    "$BUILD_DIR/dala_legacy_stubs.o" \
-    "$BUILD_DIR/DalaNode.o" \
-    "$BUILD_DIR/swift_dala.o" \
-    "$BUILD_DIR/AppDelegate.o" \
-    "$BUILD_DIR/beam_main.o" \
-    $RUST_LINK_ARGS \
-    $LIBS \
-    -lz -lc++ -lpthread \
-    -Xlinker -framework -Xlinker UIKit \
-    -Xlinker -framework -Xlinker Foundation \
-    -Xlinker -framework -Xlinker CoreGraphics \
-    -Xlinker -framework -Xlinker QuartzCore \
-    -Xlinker -framework -Xlinker SwiftUI \
-    -o "$BUILD_DIR/<%= display_name %>"
+<%= ios_native_compile_link %>
 
 # ── Bundle + install ───────────────────────────────────────────────────────────
 echo "=== Building .app bundle ==="

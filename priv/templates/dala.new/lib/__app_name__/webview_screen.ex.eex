@@ -8,10 +8,7 @@ defmodule <%= module_name %>.WebViewScreen do
     end
 
     screen name: :webview do
-      column do
-        background :background
-        fill_width true
-        fill_height true
+      column background: :background, fill_width: true, fill_height: true do
         text "WebView", text_size: :lg, text_color: :on_surface, padding: :space_md
         text "Waiting for JS bridge event…", text_size: :sm, text_color: :muted, padding: :space_sm
         webview "https://www.google.com", show_url: true

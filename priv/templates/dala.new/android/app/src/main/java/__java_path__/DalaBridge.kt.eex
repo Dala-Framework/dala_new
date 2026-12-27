@@ -1,5 +1,7 @@
 package <%= java_package %>
 
+import android.util.Log
+
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -32,6 +34,10 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import java.io.File
 import java.lang.ref.WeakReference
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -156,6 +162,8 @@ import androidx.lifecycle.LifecycleOwner
 data class RootState(val navKey: Int, val transition: String, val node: DalaNode?)
 
 object DalaBridge {
+
+    private const val TAG = "DalaBridge"
 
     private val _rootState = mutableStateOf(RootState(0, "none", null))
     val rootState: State<RootState> get() = _rootState
@@ -296,8 +304,8 @@ object DalaBridge {
     }
 
     @JvmStatic
-    fun setRootFromBinary(data: ByteArray, transition: String) {
-        try {
+    fun setRootFromBinary(data: ByteArray, transition: String): Boolean {
+        return try {
             val node = decodeDalaBinary(data)
             val newKey = if (transition != "none") {
                 lazyListStates.clear()
@@ -306,9 +314,18 @@ object DalaBridge {
                 _rootState.value.navKey
             }
             _rootState.value = RootState(newKey, transition, node)
+            true
         } catch (e: Throwable) {
             Log.e(TAG, "setRootFromBinary decode failed: ${e.message}")
+            false
         }
+    }
+
+    /** Incremental patches are not wired to Compose yet; report failure for full-tree fallback. */
+    @JvmStatic
+    fun applyPatches(data: ByteArray): Boolean {
+        Log.w(TAG, "applyPatches: not supported on Android yet (${data.size} bytes)")
+        return false
     }
 
     /** Called from Compose onClick — routes tap back to BEAM via C. */
@@ -1235,86 +1252,244 @@ private fun org.json.JSONObject.toMapAny(): Map<String, Any?> {
     return out
 }
 
+private const val DALA_MAX_TREE_DEPTH = 256
+private const val DALA_MAX_NODE_COUNT = 1_000_000L
+private const val DALA_MAX_PROPS_PER_NODE = 1024
+private const val DALA_MAX_CHILDREN_PER_NODE = 100_000L
+private const val DALA_MAX_STRING_LENGTH = 65535
+
+private class DalaProtocolException(message: String) : Exception(message)
+
 private class ByteCursor(val data: ByteArray, var i: Int = 0) {
-    fun u8(): Int = data[i++].toInt() and 0xFF
-    fun u16(): Int { val v = (data[i].toInt() and 0xFF) or ((data[i+1].toInt() and 0xFF) shl 8); i += 2; return v }
-    fun i32(): Int { val v = (data[i].toInt() and 0xFF) or ((data[i+1].toInt() and 0xFF) shl 8) or ((data[i+2].toInt() and 0xFF) shl 16) or ((data[i+3].toInt()) shl 24); i += 4; return v }
-    fun u64(): Long {
+    fun remaining(): Int = data.size - i
+    private fun need(n: Int) {
+        if (n < 0 || n > remaining()) throw DalaProtocolException("truncated binary payload")
+    }
+    fun u8(): Int {
+        need(1)
+        return data[i++].toInt() and 0xFF
+    }
+    fun u16(): Int {
+        need(2)
+        val v = (data[i].toInt() and 0xFF) or ((data[i + 1].toInt() and 0xFF) shl 8)
+        i += 2
+        return v
+    }
+    fun u32(): Long {
+        need(4)
         var v = 0L
-        for (j in 0 until 8) v = v or ((data[i+j].toLong() and 0xFF) shl (8*j))
+        for (j in 0 until 4) v = v or ((data[i + j].toLong() and 0xFF) shl (8 * j))
+        i += 4
+        return v
+    }
+    fun i32(): Int {
+        need(4)
+        val v = (data[i].toInt() and 0xFF) or ((data[i + 1].toInt() and 0xFF) shl 8) or
+            ((data[i + 2].toInt() and 0xFF) shl 16) or ((data[i + 3].toInt() and 0xFF) shl 24)
+        i += 4
+        return v
+    }
+    fun u64(): Long {
+        need(8)
+        var v = 0L
+        for (j in 0 until 8) v = v or ((data[i + j].toLong() and 0xFF) shl (8 * j))
         i += 8
         return v
     }
     fun f32(): Float = java.lang.Float.intBitsToFloat(i32())
-    fun bytes(n: Int): ByteArray { val out = data.copyOfRange(i, i+n); i += n; return out }
-    fun str(): String { val n = u16(); return String(bytes(n), Charsets.UTF_8) }
+    fun bytes(n: Int): ByteArray {
+        need(n)
+        val out = data.copyOfRange(i, i + n)
+        i += n
+        return out
+    }
 }
 
 private val DALA_KIND_NAMES = arrayOf(
-    "activity_indicator","app_bar","avatar","badge","bottom_sheet","box","button","camera_preview","card","carousel","checkbox","chip","column","date_picker","divider","empty_state","fab","grid","icon","icon_button","image","lazy_list","list_item","menu","modal","native_view","nav_bar","nav_drawer","nav_rail","pressable","progress","radio","refresh_control","row","safe_area","scroll","search_bar","segmented_button","skeleton","slider","snackbar","spacer","status_bar","stepper","switch","tab_bar","text","text_field","time_picker","toggle","tooltip","video","web_view","dropdown_select","link","pager","rich_text","swipe_actions"
+    "activity_indicator","app_bar","avatar","badge","bottom_sheet","box","button","camera_preview","card","carousel","checkbox","chip","column","date_picker","divider","empty_state","fab","grid","icon","icon_button","image","list","list_item","menu","modal","native_view","nav_bar","nav_drawer","nav_rail","pressable","progress_bar","radio","refresh_control","row","safe_area","scroll","search_bar","segmented_button","skeleton","slider","snackbar","spacer","status_bar","stepper","switch","tab_bar","text","text_field","time_picker","toggle","tooltip","video","webview","dropdown_select","link","pager","rich_text","swipe_actions"
 )
 
-private fun decodeDalaBinary(data: ByteArray): DalaNode? {
-    if (data.size < 14) return null
-    if (data[0] != 0xDA.toByte() || data[1] != 0xA1.toByte()) return null
-    val c = ByteCursor(data, 2)
-    val version = c.u16()
-    if (version != 3) return null
-    c.u16() // flags
-    c.u64() // node_count
-    return decodeDalaNode(c)
+private fun requireWidth(tag: Int, payload: ByteArray, expected: Int) {
+    if (payload.size != expected) throw DalaProtocolException("invalid width for property tag $tag")
 }
 
-private fun decodeDalaNode(c: ByteCursor): DalaNode {
-    c.u64() // id
-    val kind = c.u8()
-    val type = DALA_KIND_NAMES.getOrNull(kind) ?: "box"
+private fun f32Payload(tag: Int, payload: ByteArray): Float {
+    requireWidth(tag, payload, 4)
+    return ByteCursor(payload).f32()
+}
+
+private fun i32Payload(tag: Int, payload: ByteArray): Int {
+    requireWidth(tag, payload, 4)
+    return ByteCursor(payload).i32()
+}
+
+private fun u64Payload(tag: Int, payload: ByteArray): Long {
+    requireWidth(tag, payload, 8)
+    return ByteCursor(payload).u64()
+}
+
+private fun boolPayload(tag: Int, payload: ByteArray): Boolean {
+    requireWidth(tag, payload, 1)
+    val b = payload[0].toInt() and 0xFF
+    if (b > 1) throw DalaProtocolException("invalid bool value $b for property tag $tag")
+    return b == 1
+}
+
+private fun enumPayload(tag: Int, payload: ByteArray, values: Array<String>): String {
+    requireWidth(tag, payload, 1)
+    val b = payload[0].toInt() and 0xFF
+    if (b >= values.size) throw DalaProtocolException("invalid enum value $b for property tag $tag")
+    return values[b]
+}
+
+private fun utf8Payload(tag: Int, payload: ByteArray): String {
+    return try {
+        StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(payload))
+            .toString()
+    } catch (e: CharacterCodingException) {
+        throw DalaProtocolException("invalid UTF-8 payload for property tag $tag")
+    }
+}
+
+private val DALA_FLEX_DIRECTIONS = arrayOf("column", "row")
+private val DALA_JUSTIFY_CONTENT = arrayOf("start", "center", "end", "space_between")
+private val DALA_ALIGN_ITEMS = arrayOf("start", "center", "end", "stretch")
+
+private fun decodeDalaProps(c: ByteCursor): Map<String, Any?> {
+    val propCount = c.u16()
+    if (propCount > DALA_MAX_PROPS_PER_NODE) throw DalaProtocolException("limit exceeded: prop_count")
+
     val props = mutableMapOf<String, Any?>()
-    val fieldCount = c.u8()
-    repeat(fieldCount) {
+    val seenTags = HashSet<Int>()
+
+    repeat(propCount) {
         val tag = c.u8()
+        val len = c.u16()
+        if (len > DALA_MAX_STRING_LENGTH) throw DalaProtocolException("limit exceeded: property_length")
+        val payload = c.bytes(len)
+
+        if (tag in 128..131) {
+            if (len != 2) throw DalaProtocolException("invalid width for interned property tag $tag")
+            val stringId = (payload[0].toInt() and 0xFF) or ((payload[1].toInt() and 0xFF) shl 8)
+            // Full-tree frames carry no string table (register_string is a patch op).
+            throw DalaProtocolException("unknown interned string id $stringId")
+        }
+
+        if (tag !in 1..29) {
+            // Unknown property tags are skipped using their TLV length.
+            return@repeat
+        }
+
+        if (!seenTags.add(tag)) throw DalaProtocolException("duplicate property tag $tag")
+
         when (tag) {
-            1 -> props["text"] = c.str()
-            2 -> { if (!props.containsKey("text")) props["text"] = c.str() else c.str() }
-            3 -> props["text_color"] = c.str()
-            4 -> props["background"] = c.str()
-            5 -> props["on_tap"] = c.u64().toInt()
-            6 -> props["width"] = c.f32()
-            7 -> props["height"] = c.f32()
-            8 -> props["padding"] = c.f32()
-            9 -> props["flex_grow"] = c.f32()
-            10 -> c.u8() // flex_direction
-            11 -> c.u8() // justify
-            12 -> c.u8() // align
-            13 -> props["thickness"] = c.f32()
-            14 -> props["fixed_size"] = c.f32()
-            15 -> props["on_change"] = c.u64().toInt()
-            16 -> props["on_action"] = c.u64().toInt()
-            17 -> props["on_dismiss"] = c.u64().toInt()
-            18 -> props["label"] = c.str()
-            19 -> props["url"] = c.str()
-            20 -> props["placeholder"] = c.str()
-            21 -> props["disabled"] = c.u8() != 0
-            22 -> props["underline"] = c.u8() != 0
-            23 -> props["show_indicator"] = c.u8() != 0
-            24 -> props["index"] = c.i32()
-            25 -> props["value"] = c.str()
-            26 -> props["options"] = decodeJsonValue(c.str())
-            27 -> props["spans"] = decodeJsonValue(c.str())
-            28 -> props["leading_actions"] = decodeJsonValue(c.str())
-            29 -> props["trailing_actions"] = decodeJsonValue(c.str())
-            else -> {
-                // Unknown tag: cannot safely skip without size info; abort props parse
-                return DalaNode(type, props, emptyList())
+            1 -> props["text"] = utf8Payload(tag, payload)
+            2 -> {
+                val value = utf8Payload(tag, payload)
+                props["title"] = value
+                if (!props.containsKey("text")) props["text"] = value
             }
+            3 -> props["text_color"] = utf8Payload(tag, payload)
+            4 -> props["background"] = utf8Payload(tag, payload)
+            5 -> props["on_tap"] = u64Payload(tag, payload).toInt()
+            6 -> props["width"] = f32Payload(tag, payload)
+            7 -> props["height"] = f32Payload(tag, payload)
+            8 -> props["padding"] = f32Payload(tag, payload)
+            9 -> props["flex_grow"] = f32Payload(tag, payload)
+            10 -> props["flex_direction"] = enumPayload(tag, payload, DALA_FLEX_DIRECTIONS)
+            11 -> props["justify_content"] = enumPayload(tag, payload, DALA_JUSTIFY_CONTENT)
+            12 -> props["align_items"] = enumPayload(tag, payload, DALA_ALIGN_ITEMS)
+            13 -> props["thickness"] = f32Payload(tag, payload)
+            14 -> props["fixed_size"] = f32Payload(tag, payload)
+            15 -> props["on_change"] = u64Payload(tag, payload).toInt()
+            16 -> props["on_action"] = u64Payload(tag, payload).toInt()
+            17 -> props["on_dismiss"] = u64Payload(tag, payload).toInt()
+            18 -> props["label"] = utf8Payload(tag, payload)
+            19 -> props["url"] = utf8Payload(tag, payload)
+            20 -> props["placeholder"] = utf8Payload(tag, payload)
+            21 -> props["disabled"] = boolPayload(tag, payload)
+            22 -> props["underline"] = boolPayload(tag, payload)
+            23 -> props["show_indicator"] = boolPayload(tag, payload)
+            24 -> props["index"] = i32Payload(tag, payload)
+            25 -> props["value"] = utf8Payload(tag, payload)
+            26 -> props["options"] = decodeJsonValue(utf8Payload(tag, payload))
+            27 -> props["spans"] = decodeJsonValue(utf8Payload(tag, payload))
+            28 -> props["leading_actions"] = decodeJsonValue(utf8Payload(tag, payload))
+            29 -> props["trailing_actions"] = decodeJsonValue(utf8Payload(tag, payload))
         }
     }
-    val childCount = c.i32()
-    // skip child IDs
-    for (i in 0 until childCount) c.u64()
+
+    return props
+}
+
+private data class DecodedDalaNode(val id: Long, val node: DalaNode)
+
+private fun decodeDalaNode(
+    c: ByteCursor,
+    depth: Int,
+    seenIds: MutableSet<Long>
+): DecodedDalaNode {
+    if (depth > DALA_MAX_TREE_DEPTH) throw DalaProtocolException("limit exceeded: tree_depth")
+
+    val id = c.u64()
+    val kind = c.u8()
+    c.u64() // layout_hash (layout is consumed natively; validated as present)
+    val type = DALA_KIND_NAMES.getOrNull(kind)
+        ?: throw DalaProtocolException("unknown node kind $kind")
+
+    if (!seenIds.add(id)) throw DalaProtocolException("duplicate node id $id")
+
+    val props = decodeDalaProps(c)
+
+    val childCountLong = c.u32()
+    if (childCountLong > DALA_MAX_CHILDREN_PER_NODE) {
+        throw DalaProtocolException("limit exceeded: children_per_node")
+    }
+    val childCount = childCountLong.toInt()
+    if (childCount > c.remaining() / 8) throw DalaProtocolException("truncated child ids")
+
+    val expectedIds = LongArray(childCount) { c.u64() }
     val children = ArrayList<DalaNode>(childCount)
-    for (i in 0 until childCount) children.add(decodeDalaNode(c))
-    return DalaNode(type, props, children)
+
+    for (idx in 0 until childCount) {
+        val child = decodeDalaNode(c, depth + 1, seenIds)
+        if (child.id != expectedIds[idx]) throw DalaProtocolException("child id mismatch")
+        children.add(child.node)
+    }
+
+    return DecodedDalaNode(id, DalaNode(type, props, children))
+}
+
+private fun decodeDalaBinary(data: ByteArray): DalaNode {
+    if (data.size < 12) throw DalaProtocolException("truncated binary payload")
+    if (data[0] != 0xDA.toByte() || data[1] != 0xA1.toByte()) {
+        throw DalaProtocolException("invalid magic header")
+    }
+
+    val c = ByteCursor(data, 2)
+    val version = c.u16()
+    if (version != 4) throw DalaProtocolException("unsupported protocol version $version")
+    val flags = c.u16()
+    if (flags != 0) throw DalaProtocolException("unsupported protocol flags $flags")
+    val msgType = c.u8()
+    if (msgType != 1) throw DalaProtocolException("unexpected message type $msgType")
+    c.u8() // reserved
+    val nodeCount = c.u32()
+    if (nodeCount > DALA_MAX_NODE_COUNT) throw DalaProtocolException("limit exceeded: count")
+
+    if (nodeCount == 0L) {
+        if (c.remaining() != 0) throw DalaProtocolException("trailing bytes after message")
+        return DalaNode("column")
+    }
+
+    val seenIds = HashSet<Long>()
+    val root = decodeDalaNode(c, 0, seenIds)
+    if (seenIds.size.toLong() != nodeCount) throw DalaProtocolException("node count mismatch")
+    if (c.remaining() != 0) throw DalaProtocolException("trailing bytes after message")
+    return root.node
 }
 
 private fun decodeJsonValue(json: String): Any? {
@@ -1330,8 +1505,6 @@ private fun decodeJsonValue(json: String): Any? {
         }
     } catch (_: Throwable) { null }
 }
-
-
 
 // ── Native view component registry ───────────────────────────────────────────
 // Register platform-native Composables by name at app startup. The name is the
@@ -1414,13 +1587,13 @@ fun RenderNode(node: DalaNode, modifier: Modifier = Modifier) {
         "slider"     -> DalaSlider(node, m)
         "divider"    -> DalaDivider(node, m)
         "spacer"     -> DalaSpacer(node, m)
-        "progress"   -> DalaProgress(node, m)
+        "progress", "progress_bar" -> DalaProgress(node, m)
         "image"      -> DalaImage(node, m)
         "icon"       -> DalaIcon(node, m)
-        "lazy_list"  -> DalaLazyList(node, m)
+        "lazy_list", "list" -> DalaLazyList(node, m)
         "video"          -> DalaVideoPlayer(node, m)
         "camera_preview" -> DalaCameraPreview(node, m)
-        "web_view"       -> DalaWebView(node, m)
+        "web_view", "webview" -> DalaWebView(node, m)
         "native_view"    -> DalaNativeViewRegistry.render(node)
         "dropdown_select" -> DalaDropdownSelect(node, m)
         "link"           -> DalaLink(node, m)

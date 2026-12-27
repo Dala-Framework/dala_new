@@ -92,6 +92,12 @@ defmodule Mix.Tasks.Dala.NewTest do
     assert output =~ "mix dala.watch"
   end
 
+  test "next steps document the protocol v4 native rebuild requirement" do
+    output = run_task(["protocol_v4_app", "--no-install"])
+    assert output =~ "Protocol v4"
+    assert output =~ "mix dala.deploy --native"
+  end
+
   test "prints deps.get hint when --no-install is passed" do
     output = run_task(["hint_app", "--no-install"])
     assert output =~ "mix deps.get"

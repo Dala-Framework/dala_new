@@ -391,6 +391,7 @@ defmodule DalaNew.LiveViewGeneratorTest do
       import Mimic
 
       fake_mix = Path.join(tmp, "fake_mix.sh")
+
       File.write!(fake_mix, """
       #!/bin/sh
       mkdir -p "#{app_name}/lib/#{app_name}" \\
@@ -409,6 +410,7 @@ defmodule DalaNew.LiveViewGeneratorTest do
       printf 'const socket = {}\n' > "#{app_name}/assets/js/app.js"
       echo scaffolded
       """)
+
       File.chmod!(fake_mix, 0o755)
 
       stub(System, :find_executable, fn "mix" -> fake_mix end)
