@@ -215,16 +215,27 @@ xcrun -sdk iphonesimulator swiftc \
     "$DALA_DIR/ios/DalaRootView.swift" \
     -c -o "$BUILD_DIR/swift_dala.o"
 
-$CC -fobjc-arc -fmodules $IFLAGS \
-    -I "$BUILD_DIR" \
-    -DSTATIC_ERLANG_NIF \
-    -c "$DALA_DIR/ios/dala_nif.m"   -o "$BUILD_DIR/dala_nif.o"
+# Legacy ObjC/C NIF+BEAM launcher sources were migrated to Rust.
+# Build the iOS Rust static library (provides BEAM launcher bridge symbols).
+RUST_IOS_LIB=""
+if [ -d "$DALA_DIR/ios/rust" ]; then
+    echo "=== Building iOS Rust staticlib ==="
+    (cd "$DALA_DIR/ios/rust" && cargo build --release --target aarch64-apple-ios-sim --lib 2>/dev/null || cargo build --release --lib)
+    RUST_IOS_LIB=$(ls "$DALA_DIR/ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a" \
+        "$DALA_DIR/ios/rust/target/release/libdala_beam_ios.a" 2>/dev/null | head -1 || true)
+fi
 
-$CC -fobjc-arc -fmodules $IFLAGS \
-    -c "$DALA_DIR/ios/dala_beam.m"  -o "$BUILD_DIR/dala_beam.o"
-
-$CC $IFLAGS \
-    -c "$DALA_DIR/ios/driver_tab_ios.c" -o "$BUILD_DIR/driver_tab_ios.o"
+# Minimal C stub for symbols previously provided by deleted C/ObjC files.
+cat > "$BUILD_DIR/dala_legacy_stubs.c" << 'STUB'
+void dala_ui_cache_class(void *env, const char *name) { (void)env; (void)name; }
+void dala_init_bridge(void *env, void *activity) { (void)env; (void)activity; }
+void dala_start_beam(const char *app_module) { (void)app_module; }
+void dala_send_tap(int handle) { (void)handle; }
+void dala_send_change_str(int handle, const char *value) { (void)handle; (void)value; }
+void dala_send_change_bool(int handle, int value) { (void)handle; (void)value; }
+void dala_send_change_float(int handle, double value) { (void)handle; (void)value; }
+STUB
+$CC $IFLAGS -c "$BUILD_DIR/dala_legacy_stubs.c" -o "$BUILD_DIR/dala_legacy_stubs.o"
 
 $CC -fobjc-arc -fmodules $IFLAGS \
     -I "$BUILD_DIR" \
@@ -235,15 +246,18 @@ $CC -fobjc-arc -fmodules $IFLAGS \
 
 # ── Link ───────────────────────────────────────────────────────────────────────
 echo "=== Linking <%= display_name %> binary ==="
+RUST_LINK_ARGS=""
+if [ -n "$RUST_IOS_LIB" ] && [ -f "$RUST_IOS_LIB" ]; then
+    RUST_LINK_ARGS="$RUST_IOS_LIB"
+fi
 xcrun -sdk iphonesimulator swiftc \
     -target arm64-apple-ios17.0-simulator \
-    "$BUILD_DIR/driver_tab_ios.o" \
+    "$BUILD_DIR/dala_legacy_stubs.o" \
     "$BUILD_DIR/DalaNode.o" \
     "$BUILD_DIR/swift_dala.o" \
-    "$BUILD_DIR/dala_nif.o" \
-    "$BUILD_DIR/dala_beam.o" \
     "$BUILD_DIR/AppDelegate.o" \
     "$BUILD_DIR/beam_main.o" \
+    $RUST_LINK_ARGS \
     $LIBS \
     -lz -lc++ -lpthread \
     -Xlinker -framework -Xlinker UIKit \

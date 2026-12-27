@@ -15,11 +15,11 @@ endif()
 # (android/app/src/main/jni → ../../../../../). Used to locate deps/.
 set(DALA_DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../deps")
 
+# NOTE: native BEAM/NIF C sources were migrated to Rust (native/dala_nif,
+# native/dala_beam, android/jni/rust). The Rust static libs must be linked here
+# when available. For now we compile only the JNI shim.
 add_library(<%= lib_name %> SHARED
     beam_jni.c
-    ${DALA_DIR}/android/jni/dala_nif.c
-    ${DALA_DIR}/android/jni/dala_beam.c
-    ${DALA_DIR}/android/jni/driver_tab_android.c
 )
 
 target_include_directories(<%= lib_name %> PRIVATE

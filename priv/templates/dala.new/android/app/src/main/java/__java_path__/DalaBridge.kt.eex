@@ -60,6 +60,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -289,6 +293,22 @@ object DalaBridge {
             _rootState.value.navKey
         }
         _rootState.value = RootState(newKey, transition, JSONObject(json).toDalaNode())
+    }
+
+    @JvmStatic
+    fun setRootFromBinary(data: ByteArray, transition: String) {
+        try {
+            val node = decodeDalaBinary(data)
+            val newKey = if (transition != "none") {
+                lazyListStates.clear()
+                _rootState.value.navKey + 1
+            } else {
+                _rootState.value.navKey
+            }
+            _rootState.value = RootState(newKey, transition, node)
+        } catch (e: Throwable) {
+            Log.e(TAG, "setRootFromBinary decode failed: ${e.message}")
+        }
     }
 
     /** Called from Compose onClick — routes tap back to BEAM via C. */
@@ -1155,6 +1175,163 @@ object DalaBridge {
 }
 
 // ── Composables ───────────────────────────────────────────────────────────────
+data class DalaNode(
+    val type: String,
+    val props: Map<String, Any?> = emptyMap(),
+    val children: List<DalaNode> = emptyList()
+)
+
+private fun org.json.JSONObject.toDalaNode(): DalaNode {
+    val type = optString("type", "box")
+    val propsJson = optJSONObject("props") ?: org.json.JSONObject()
+    val props = mutableMapOf<String, Any?>()
+    val keys = propsJson.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        val v = propsJson.opt(k)
+        props[k] = when (v) {
+            is org.json.JSONArray -> v.toListAny()
+            is org.json.JSONObject -> v.toMapAny()
+            org.json.JSONObject.NULL -> null
+            else -> v
+        }
+    }
+    val childrenJson = optJSONArray("children") ?: org.json.JSONArray()
+    val children = mutableListOf<DalaNode>()
+    for (i in 0 until childrenJson.length()) {
+        val child = childrenJson.optJSONObject(i) ?: continue
+        children.add(child.toDalaNode())
+    }
+    return DalaNode(type = type, props = props, children = children)
+}
+
+private fun org.json.JSONArray.toListAny(): List<Any?> {
+    val out = mutableListOf<Any?>()
+    for (i in 0 until length()) {
+        val v = opt(i)
+        out.add(when (v) {
+            is org.json.JSONArray -> v.toListAny()
+            is org.json.JSONObject -> v.toMapAny()
+            org.json.JSONObject.NULL -> null
+            else -> v
+        })
+    }
+    return out
+}
+
+private fun org.json.JSONObject.toMapAny(): Map<String, Any?> {
+    val out = mutableMapOf<String, Any?>()
+    val keys = keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        val v = opt(k)
+        out[k] = when (v) {
+            is org.json.JSONArray -> v.toListAny()
+            is org.json.JSONObject -> v.toMapAny()
+            org.json.JSONObject.NULL -> null
+            else -> v
+        }
+    }
+    return out
+}
+
+private class ByteCursor(val data: ByteArray, var i: Int = 0) {
+    fun u8(): Int = data[i++].toInt() and 0xFF
+    fun u16(): Int { val v = (data[i].toInt() and 0xFF) or ((data[i+1].toInt() and 0xFF) shl 8); i += 2; return v }
+    fun i32(): Int { val v = (data[i].toInt() and 0xFF) or ((data[i+1].toInt() and 0xFF) shl 8) or ((data[i+2].toInt() and 0xFF) shl 16) or ((data[i+3].toInt()) shl 24); i += 4; return v }
+    fun u64(): Long {
+        var v = 0L
+        for (j in 0 until 8) v = v or ((data[i+j].toLong() and 0xFF) shl (8*j))
+        i += 8
+        return v
+    }
+    fun f32(): Float = java.lang.Float.intBitsToFloat(i32())
+    fun bytes(n: Int): ByteArray { val out = data.copyOfRange(i, i+n); i += n; return out }
+    fun str(): String { val n = u16(); return String(bytes(n), Charsets.UTF_8) }
+}
+
+private val DALA_KIND_NAMES = arrayOf(
+    "activity_indicator","app_bar","avatar","badge","bottom_sheet","box","button","camera_preview","card","carousel","checkbox","chip","column","date_picker","divider","empty_state","fab","grid","icon","icon_button","image","lazy_list","list_item","menu","modal","native_view","nav_bar","nav_drawer","nav_rail","pressable","progress","radio","refresh_control","row","safe_area","scroll","search_bar","segmented_button","skeleton","slider","snackbar","spacer","status_bar","stepper","switch","tab_bar","text","text_field","time_picker","toggle","tooltip","video","web_view","dropdown_select","link","pager","rich_text","swipe_actions"
+)
+
+private fun decodeDalaBinary(data: ByteArray): DalaNode? {
+    if (data.size < 14) return null
+    if (data[0] != 0xDA.toByte() || data[1] != 0xA1.toByte()) return null
+    val c = ByteCursor(data, 2)
+    val version = c.u16()
+    if (version != 3) return null
+    c.u16() // flags
+    c.u64() // node_count
+    return decodeDalaNode(c)
+}
+
+private fun decodeDalaNode(c: ByteCursor): DalaNode {
+    c.u64() // id
+    val kind = c.u8()
+    val type = DALA_KIND_NAMES.getOrNull(kind) ?: "box"
+    val props = mutableMapOf<String, Any?>()
+    val fieldCount = c.u8()
+    repeat(fieldCount) {
+        val tag = c.u8()
+        when (tag) {
+            1 -> props["text"] = c.str()
+            2 -> { if (!props.containsKey("text")) props["text"] = c.str() else c.str() }
+            3 -> props["text_color"] = c.str()
+            4 -> props["background"] = c.str()
+            5 -> props["on_tap"] = c.u64().toInt()
+            6 -> props["width"] = c.f32()
+            7 -> props["height"] = c.f32()
+            8 -> props["padding"] = c.f32()
+            9 -> props["flex_grow"] = c.f32()
+            10 -> c.u8() // flex_direction
+            11 -> c.u8() // justify
+            12 -> c.u8() // align
+            13 -> props["thickness"] = c.f32()
+            14 -> props["fixed_size"] = c.f32()
+            15 -> props["on_change"] = c.u64().toInt()
+            16 -> props["on_action"] = c.u64().toInt()
+            17 -> props["on_dismiss"] = c.u64().toInt()
+            18 -> props["label"] = c.str()
+            19 -> props["url"] = c.str()
+            20 -> props["placeholder"] = c.str()
+            21 -> props["disabled"] = c.u8() != 0
+            22 -> props["underline"] = c.u8() != 0
+            23 -> props["show_indicator"] = c.u8() != 0
+            24 -> props["index"] = c.i32()
+            25 -> props["value"] = c.str()
+            26 -> props["options"] = decodeJsonValue(c.str())
+            27 -> props["spans"] = decodeJsonValue(c.str())
+            28 -> props["leading_actions"] = decodeJsonValue(c.str())
+            29 -> props["trailing_actions"] = decodeJsonValue(c.str())
+            else -> {
+                // Unknown tag: cannot safely skip without size info; abort props parse
+                return DalaNode(type, props, emptyList())
+            }
+        }
+    }
+    val childCount = c.i32()
+    // skip child IDs
+    for (i in 0 until childCount) c.u64()
+    val children = ArrayList<DalaNode>(childCount)
+    for (i in 0 until childCount) children.add(decodeDalaNode(c))
+    return DalaNode(type, props, children)
+}
+
+private fun decodeJsonValue(json: String): Any? {
+    return try {
+        val t = json.trim()
+        when {
+            t.startsWith("[") -> org.json.JSONArray(t).toListAny()
+            t.startsWith("{") -> org.json.JSONObject(t).toMapAny()
+            t == "null" -> null
+            t == "true" -> true
+            t == "false" -> false
+            else -> t
+        }
+    } catch (_: Throwable) { null }
+}
+
+
 
 // ── Native view component registry ───────────────────────────────────────────
 // Register platform-native Composables by name at app startup. The name is the
@@ -1245,6 +1422,11 @@ fun RenderNode(node: DalaNode, modifier: Modifier = Modifier) {
         "camera_preview" -> DalaCameraPreview(node, m)
         "web_view"       -> DalaWebView(node, m)
         "native_view"    -> DalaNativeViewRegistry.render(node)
+        "dropdown_select" -> DalaDropdownSelect(node, m)
+        "link"           -> DalaLink(node, m)
+        "pager"          -> DalaPager(node, m)
+        "rich_text"      -> DalaRichText(node, m)
+        "swipe_actions"  -> DalaSwipeActions(node, m)
     }
 }
 
@@ -1844,6 +2026,163 @@ private fun boolProp(props: Map<String, Any?>, key: String): Boolean? =
         is String  -> v == "true"
         else       -> null
     }
+
+
+@Composable
+private fun DalaDropdownSelect(node: DalaNode, modifier: Modifier) {
+    val label = node.props["label"] as? String ?: (node.props["placeholder"] as? String ?: "Select")
+    val selected = node.props["value"] as? String ?: (node.props["selected_value"] as? String ?: "")
+    val options = (node.props["options"] as? List<*>)?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+    val onChange = intProp(node.props, "on_change")
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { (it["value"] as? String ?: it["label"] as? String) == selected }
+        ?.let { it["label"] as? String } ?: selected.ifEmpty { label }
+
+    Column(modifier = modifier) {
+        Button(onClick = { expanded = !expanded }, enabled = boolProp(node.props, "disabled") != true) {
+            Text(selectedLabel)
+        }
+        if (expanded) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                options.forEach { opt ->
+                    val value = (opt["value"] as? String) ?: (opt["label"] as? String) ?: ""
+                    val optLabel = (opt["label"] as? String) ?: value
+                    Text(
+                        text = optLabel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                expanded = false
+                                if (onChange != null) DalaBridge.nativeSendChangeStr(onChange, value)
+                            }
+                            .padding(12.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DalaLink(node: DalaNode, modifier: Modifier) {
+    val text = node.props["text"] as? String ?: (node.props["url"] as? String ?: "")
+    val url = node.props["url"] as? String
+    val onTap = intProp(node.props, "on_tap")
+    val color = colorProp(node.props, "text_color")
+    val fontSize = sizeProp(node.props, "text_size")
+    val underline = boolProp(node.props, "underline") != false
+    val ctx = LocalContext.current
+    Text(
+        text = text,
+        modifier = modifier.clickable(enabled = boolProp(node.props, "disabled") != true) {
+            if (onTap != null) DalaBridge.nativeSendTap(onTap)
+            else if (url != null) {
+                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {}
+            }
+        },
+        color = color,
+        fontSize = fontSize,
+        textDecoration = if (underline) TextDecoration.Underline else TextDecoration.None
+    )
+}
+
+@Composable
+private fun DalaPager(node: DalaNode, modifier: Modifier) {
+    val initial = intProp(node.props, "index") ?: intProp(node.props, "selected_page") ?: 0
+    val onChange = intProp(node.props, "on_change")
+    var page by remember(node.children.size, initial) { mutableStateOf(initial.coerceIn(0, (node.children.size - 1).coerceAtLeast(0))) }
+    val showIndicator = boolProp(node.props, "show_indicator") != false
+    Column(modifier = modifier) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (page in node.children.indices) RenderNode(node.children[page])
+            if (node.children.size > 1) {
+                Row(modifier = Modifier.matchParentSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable {
+                        val next = (page - 1).coerceAtLeast(0)
+                        if (next != page) { page = next; if (onChange != null) DalaBridge.nativeSendChangeFloat(onChange, next.toFloat()) }
+                    })
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable {
+                        val next = (page + 1).coerceAtMost((node.children.size - 1).coerceAtLeast(0))
+                        if (next != page) { page = next; if (onChange != null) DalaBridge.nativeSendChangeFloat(onChange, next.toFloat()) }
+                    })
+                }
+            }
+        }
+        if (showIndicator && node.children.size > 1) {
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+                node.children.indices.forEach { i ->
+                    val selected = page == i
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(if (selected) 8.dp else 6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Color.Gray else Color.LightGray)
+                            .clickable {
+                                page = i
+                                if (onChange != null) DalaBridge.nativeSendChangeFloat(onChange, i.toFloat())
+                            }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DalaRichText(node: DalaNode, modifier: Modifier) {
+    val spans = (node.props["spans"] as? List<*>)?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+    val color = colorProp(node.props, "text_color")
+    val fontSize = sizeProp(node.props, "text_size")
+    val textAlign = textAlignProp(node.props)
+    if (spans.isEmpty()) {
+        val text = node.props["text"] as? String ?: ""
+        Text(text = text, modifier = modifier, color = color, fontSize = fontSize, textAlign = textAlign)
+    } else {
+        val annotated = buildAnnotatedString {
+            spans.forEach { span ->
+                val t = (span["text"] as? String) ?: ""
+                val style = SpanStyle(
+                    fontWeight = if (span["bold"] == true) FontWeight.Bold else null,
+                    fontStyle = if (span["italic"] == true) FontStyle.Italic else null,
+                    textDecoration = if (span["underline"] == true) TextDecoration.Underline else null,
+                    fontSize = (span["size"] as? Number)?.toFloat()?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified
+                )
+                withStyle(style) { append(t) }
+            }
+        }
+        Text(text = annotated, modifier = modifier, color = color, fontSize = fontSize, textAlign = textAlign)
+    }
+}
+
+@Composable
+private fun DalaSwipeActions(node: DalaNode, modifier: Modifier) {
+    val trailing = (node.props["trailing_actions"] as? List<*>)?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+    val leading = (node.props["leading_actions"] as? List<*>)?.mapNotNull { it as? Map<*, *> } ?: emptyList()
+    val onAction = intProp(node.props, "on_action")
+    val enabled = boolProp(node.props, "disabled") != true
+    Column(modifier = modifier) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            leading.forEach { action ->
+                val id = (action["id"] as? String) ?: (action["label"] as? String) ?: ""
+                val label = (action["label"] as? String) ?: id
+                Button(onClick = { if (enabled && onAction != null) DalaBridge.nativeSendChangeStr(onAction, id) }, enabled = enabled) {
+                    Text(label)
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                node.children.forEach { child -> RenderNode(child) }
+            }
+            trailing.forEach { action ->
+                val id = (action["id"] as? String) ?: (action["label"] as? String) ?: ""
+                val label = (action["label"] as? String) ?: id
+                Button(onClick = { if (enabled && onAction != null) DalaBridge.nativeSendChangeStr(onAction, id) }, enabled = enabled) {
+                    Text(label)
+                }
+            }
+        }
+    }
+}
 
 // ── Notification broadcast receiver ─────────────────────────────────────────
 // Receives alarms from AlarmManager and posts the notification to the system tray.
