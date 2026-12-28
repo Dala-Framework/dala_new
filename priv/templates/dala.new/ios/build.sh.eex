@@ -23,7 +23,7 @@ if [ -z "$ERTS_VSN" ]; then
     exit 1
 fi
 
-BEAMS_DIR="$OTP_ROOT/<%= app_name %>"
+BEAMS_DIR="$OTP_ROOT/otp/<%= app_name %>"
 SDKROOT=$(xcrun -sdk iphonesimulator --show-sdk-path)
 CC="xcrun -sdk iphonesimulator cc -arch arm64 -mios-simulator-version-min=17.0 -isysroot $SDKROOT"
 

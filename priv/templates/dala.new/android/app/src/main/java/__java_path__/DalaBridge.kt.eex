@@ -161,6 +161,9 @@ import androidx.lifecycle.LifecycleOwner
  */
 data class RootState(val navKey: Int, val transition: String, val node: DalaNode?)
 
+private val LocalInVerticalScroll = compositionLocalOf { false }
+private val LocalInHorizontalScroll = compositionLocalOf { false }
+
 object DalaBridge {
 
     private const val TAG = "DalaBridge"
@@ -1079,6 +1082,193 @@ object DalaBridge {
         nativeSetLaunchNotification(json)
     }
 
+
+    // ── Wakelock ──────────────────────────────────────────────────────────
+    @JvmStatic
+    fun wakelockEnable() {
+        val activity = activityRef?.get() ?: return
+        val latch = java.util.concurrent.CountDownLatch(1)
+        activity.runOnUiThread {
+            activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            latch.countDown()
+        }
+        try { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    @JvmStatic
+    fun wakelockDisable() {
+        val activity = activityRef?.get() ?: return
+        val latch = java.util.concurrent.CountDownLatch(1)
+        activity.runOnUiThread {
+            activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            latch.countDown()
+        }
+        try { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    @JvmStatic
+    fun wakelockIsEnabled(): Boolean {
+        val activity = activityRef?.get() ?: return false
+        val result = booleanArrayOf(false)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        activity.runOnUiThread {
+            result[0] = (activity.window.attributes.flags and
+                android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+            latch.countDown()
+        }
+        try { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return result[0]
+    }
+
+    // ── Bluetooth / WiFi / Motion / NFC / Locale (native NIF bridge API) ──
+    @JvmStatic
+    fun bluetoothGetState(): String {
+        val ctx = activityRef?.get() ?: return "unknown"
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        val adapter = bm?.adapter ?: return "unsupported"
+        return when (adapter.state) {
+            android.bluetooth.BluetoothAdapter.STATE_ON -> "powered_on"
+            android.bluetooth.BluetoothAdapter.STATE_OFF -> "powered_off"
+            android.bluetooth.BluetoothAdapter.STATE_TURNING_ON,
+            android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF -> "resetting"
+            else -> "unknown"
+        }
+    }
+
+    @JvmStatic
+    fun bluetoothStartScan(services: List<String>, timeoutMs: Long) {
+        Log.i(TAG, "bluetoothStartScan: services=${services.size} timeout=${timeoutMs}")
+    }
+
+    @JvmStatic
+    fun bluetoothStopScan() {}
+
+    @JvmStatic
+    fun bluetoothConnect(deviceId: String) { Log.i(TAG, "bluetoothConnect: $deviceId") }
+
+    @JvmStatic
+    fun bluetoothDisconnect(deviceId: String) { Log.i(TAG, "bluetoothDisconnect: $deviceId") }
+
+    @JvmStatic
+    fun bluetoothDiscoverServices(deviceId: String) {}
+
+    @JvmStatic
+    fun bluetoothReadCharacteristic(deviceId: String, service: String, characteristic: String) {}
+
+    @JvmStatic
+    fun bluetoothWriteCharacteristic(
+        deviceId: String,
+        service: String,
+        characteristic: String,
+        value: ByteArray
+    ) {}
+
+    @JvmStatic
+    fun bluetoothSubscribe(deviceId: String, service: String, characteristic: String) {}
+
+    @JvmStatic
+    fun bluetoothUnsubscribe(deviceId: String, service: String, characteristic: String) {}
+
+    @JvmStatic
+    fun getWifiInfo(): String {
+        val ctx = activityRef?.get()
+        var connected = false
+        var ssid = ""
+        var bssid = ""
+        var rssi = 0
+        if (ctx != null) {
+            try {
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                val network = cm?.activeNetwork
+                val caps = if (network != null) cm?.getNetworkCapabilities(network) else null
+                connected = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+                if (connected) {
+                    val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                    @Suppress("DEPRECATION")
+                    val info = wm?.connectionInfo
+                    @Suppress("DEPRECATION")
+                    if (info != null) {
+                        ssid = info.ssid?.trim('"') ?: ""
+                        bssid = info.bssid ?: ""
+                        rssi = info.rssi
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        var ip = ""
+        try {
+            ip = java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
+                ?.hostAddress ?: ""
+        } catch (_: Throwable) {
+        }
+        return JSONObject().apply {
+            put("connected", connected)
+            put("ssid", ssid)
+            put("bssid", bssid)
+            put("ip", ip)
+            put("rssi", rssi)
+        }.toString()
+    }
+
+    @JvmStatic
+    fun startWifiScan() {}
+
+    @JvmStatic
+    fun setWifiEnabled(enabled: Boolean) {}
+
+    @JvmStatic
+    fun isMotionAvailable(): Boolean {
+        val ctx = activityRef?.get() ?: return false
+        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+        return sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+    }
+
+    @JvmStatic
+    fun startMotionSensors(sensors: List<String>, intervalMs: Int) {
+        if (motionPid != 0L) motion_start(motionPid, intervalMs.toString())
+    }
+
+    @JvmStatic
+    fun stopMotionSensors() {
+        try { motion_stop() } catch (_: Throwable) {}
+    }
+
+    @JvmStatic
+    fun isNFCAvailable(): Boolean {
+        val ctx = activityRef?.get() ?: return false
+        return ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC)
+    }
+
+    @JvmStatic
+    fun getLocale(): String = java.util.Locale.getDefault().toString()
+
+    @JvmStatic
+    fun getLanguage(): String = java.util.Locale.getDefault().language
+
+    @JvmStatic
+    fun getRegion(): String = java.util.Locale.getDefault().country
+
+    @JvmStatic
+    fun evaluateJavascript(code: String) = webview_eval_js(code)
+
+    @JvmStatic
+    fun postMessage(json: String) = webview_post_message(json)
+
+    @JvmStatic
+    fun canGoBack(): Boolean = webview_can_go_back()
+
+    @JvmStatic
+    fun goBack() = webview_go_back()
+
     /**
      * Called from nif_safe_area via JNI — returns [top, right, bottom, left] in dp.
      * Reads the window's system bar insets on the UI thread.
@@ -1570,12 +1760,28 @@ fun RenderNode(node: DalaNode, modifier: Modifier = Modifier) {
         "scroll" -> {
             val scrollState = rememberScrollState()
             if (node.props["axis"] == "horizontal") {
-                Row(modifier = m.horizontalScroll(scrollState)) {
-                    node.children.forEach { RenderNode(it) }
+                if (LocalInHorizontalScroll.current) {
+                    Row(modifier = m) {
+                        node.children.forEach { RenderNode(it) }
+                    }
+                } else {
+                    CompositionLocalProvider(LocalInHorizontalScroll provides true) {
+                        Row(modifier = m.horizontalScroll(scrollState)) {
+                            node.children.forEach { RenderNode(it) }
+                        }
+                    }
                 }
             } else {
-                Column(modifier = m.verticalScroll(scrollState).imePadding()) {
-                    node.children.forEach { RenderNode(it) }
+                if (LocalInVerticalScroll.current) {
+                    Column(modifier = m) {
+                        node.children.forEach { RenderNode(it) }
+                    }
+                } else {
+                    CompositionLocalProvider(LocalInVerticalScroll provides true) {
+                        Column(modifier = m.verticalScroll(scrollState).imePadding()) {
+                            node.children.forEach { RenderNode(it) }
+                        }
+                    }
                 }
             }
         }
@@ -1597,9 +1803,279 @@ fun RenderNode(node: DalaNode, modifier: Modifier = Modifier) {
         "native_view"    -> DalaNativeViewRegistry.render(node)
         "dropdown_select" -> DalaDropdownSelect(node, m)
         "link"           -> DalaLink(node, m)
+        "app_bar" -> DalaAppBar(node, m)
+        "avatar" -> DalaAvatar(node, m)
+        "badge" -> DalaBadge(node, m)
+        "bottom_sheet" -> if (boolProp(node.props, "visible") != false && node.props.containsKey("visible")) {
+            if (boolProp(node.props, "visible") == true) {
+                Column(modifier = m.padding(12.dp)) { node.children.forEach { RenderNode(it) } }
+            }
+        } else {
+            Column(modifier = m.padding(12.dp)) { node.children.forEach { RenderNode(it) } }
+        }
+        "card" -> DalaCard(node, m)
+        "carousel" -> DalaCarousel(node, m)
+        "checkbox" -> DalaCheckbox(node, m)
+        "chip" -> DalaChip(node, m)
+        "date_picker" -> if (boolProp(node.props, "visible") == true) {
+            Text(text = (node.props["title"] as? String) ?: "Pick date", modifier = m)
+        }
+        "time_picker" -> if (boolProp(node.props, "visible") == true) {
+            Text(text = (node.props["title"] as? String) ?: "Pick time", modifier = m)
+        }
+        "empty_state" -> DalaEmptyState(node, m)
+        "fab" -> DalaFab(node, m)
+        "grid" -> DalaGrid(node, m)
+        "icon_button" -> DalaIconButton(node, m)
+        "list_item" -> Row(modifier = m, verticalAlignment = Alignment.CenterVertically) {
+            node.children.forEach { RenderNode(it) }
+        }
+        "menu" -> if (boolProp(node.props, "visible") == true) {
+            Column(modifier = m) { node.children.forEach { RenderNode(it) } }
+        }
+        "modal" -> if (boolProp(node.props, "visible") == true) {
+            Box(modifier = m) { node.children.forEach { RenderNode(it) } }
+        }
+        "nav_bar" -> DalaNavItems(node, m, horizontal = true)
+        "nav_drawer" -> if (boolProp(node.props, "visible") != false) DalaNavItems(node, m, horizontal = false)
+        "nav_rail" -> DalaNavItems(node, m, horizontal = false)
+        "pressable" -> Box(modifier = m.clickable(enabled = boolProp(node.props, "disabled") != true) {
+            intProp(node.props, "on_tap")?.let { DalaBridge.nativeSendTap(it) }
+        }) { node.children.forEach { RenderNode(it) } }
+        "radio" -> DalaRadio(node, m)
+        "refresh_control" -> Column(modifier = m) { node.children.forEach { RenderNode(it) } }
+        "safe_area" -> Column(modifier = m) { node.children.forEach { RenderNode(it) } }
+        "search_bar" -> DalaSearchBar(node, m)
+        "segmented_button" -> DalaSegmentedButton(node, m)
+        "skeleton" -> Box(modifier = m.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFFE0E0E0)))
+        "snackbar" -> if (boolProp(node.props, "visible") == true) {
+            Text(text = (node.props["message"] as? String) ?: (node.props["text"] as? String) ?: "", modifier = m.padding(8.dp))
+        }
+        "status_bar" -> Spacer(modifier = m)
+        "stepper" -> DalaStepper(node, m)
+        "switch" -> DalaSwitch(node, m)
+        "tooltip" -> Column(modifier = m) {
+            (node.props["text"] as? String)?.let { Text(it) }
+            node.children.forEach { RenderNode(it) }
+        }
         "pager"          -> DalaPager(node, m)
         "rich_text"      -> DalaRichText(node, m)
         "swipe_actions"  -> DalaSwipeActions(node, m)
+    }
+}
+
+
+@Composable
+private fun DalaAppBar(node: DalaNode, modifier: Modifier) {
+    Row(modifier = modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val title = (node.props["title"] as? String) ?: (node.props["text"] as? String) ?: ""
+        if (title.isNotEmpty()) Text(title, fontWeight = FontWeight.Bold)
+        node.children.forEach { RenderNode(it) }
+    }
+}
+
+@Composable
+private fun DalaAvatar(node: DalaNode, modifier: Modifier) {
+    val fallback = (node.props["label"] as? String) ?: (node.props["text"] as? String) ?: (node.props["fallback"] as? String) ?: "?"
+    Box(modifier = modifier.size(40.dp).clip(RoundedCornerShape(50)).background(Color(0xFF9E9E9E)), contentAlignment = Alignment.Center) {
+        Text(fallback.take(2), color = Color.White, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun DalaBadge(node: DalaNode, modifier: Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        node.children.forEach { RenderNode(it) }
+        val count = (node.props["text"] as? String) ?: (node.props["label"] as? String) ?: "1"
+        Box(modifier = Modifier.padding(start = 4.dp).clip(RoundedCornerShape(50)).background(Color.Red).padding(horizontal = 5.dp, vertical = 1.dp)) {
+            Text(count, color = Color.White, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun DalaCard(node: DalaNode, modifier: Modifier) {
+    Column(modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFF2F2F2)).padding(12.dp)) {
+        node.children.forEach { RenderNode(it) }
+    }
+}
+
+@Composable
+private fun DalaCarousel(node: DalaNode, modifier: Modifier) {
+    val items = (node.props["options"] as? List<*>) ?: emptyList<Any?>()
+    Row(modifier = modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (items.isNotEmpty()) {
+            items.forEach { item ->
+                val text = when (item) {
+                    is Map<*, *> -> (item["text"] as? String) ?: (item["label"] as? String) ?: ""
+                    else -> item?.toString() ?: ""
+                }
+                Text(text = text, modifier = Modifier.padding(8.dp))
+            }
+        } else {
+            node.children.forEach { RenderNode(it) }
+        }
+    }
+}
+
+@Composable
+private fun DalaCheckbox(node: DalaNode, modifier: Modifier) {
+    val handle = intProp(node.props, "on_change")
+    val label = (node.props["label"] as? String) ?: (node.props["text"] as? String) ?: ""
+    var checked by remember(node.props["value"], node.props["checked"]) { mutableStateOf(boolProp(node.props, "value") ?: boolProp(node.props, "checked") ?: false) }
+    Row(modifier = modifier.clickable(enabled = boolProp(node.props, "disabled") != true) {
+        checked = !checked
+        handle?.let { DalaBridge.nativeSendChangeBool(it, checked) }
+    }, verticalAlignment = Alignment.CenterVertically) {
+        Text(if (checked) "☑" else "☐", fontSize = 20.sp)
+        if (label.isNotEmpty()) Text(label, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun DalaChip(node: DalaNode, modifier: Modifier) {
+    val label = (node.props["label"] as? String) ?: (node.props["text"] as? String) ?: ""
+    val tap = intProp(node.props, "on_tap")
+    Box(modifier = modifier.clip(RoundedCornerShape(50)).background(Color(0xFFE8E8E8)).clickable(enabled = boolProp(node.props, "disabled") != true) {
+        tap?.let { DalaBridge.nativeSendTap(it) }
+    }.padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(label, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun DalaEmptyState(node: DalaNode, modifier: Modifier) {
+    val title = (node.props["title"] as? String) ?: (node.props["text"] as? String) ?: "Empty"
+    val message = (node.props["label"] as? String) ?: ""
+    Column(modifier = modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, fontWeight = FontWeight.Bold)
+        if (message.isNotEmpty()) Text(message, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun DalaFab(node: DalaNode, modifier: Modifier) {
+    val tap = intProp(node.props, "on_tap")
+    Box(modifier = modifier.size(48.dp).clip(RoundedCornerShape(50)).background(Color(0xFF6200EE)).clickable { tap?.let { DalaBridge.nativeSendTap(it) } }, contentAlignment = Alignment.Center) {
+        val label = (node.props["text"] as? String) ?: (node.props["label"] as? String) ?: "+"
+        Text(label, color = Color.White, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun DalaGrid(node: DalaNode, modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        node.children.chunked(2).forEach { rowChildren ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                rowChildren.forEach { child -> Box(modifier = Modifier.weight(1f)) { RenderNode(child) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DalaIconButton(node: DalaNode, modifier: Modifier) {
+    val tap = intProp(node.props, "on_tap")
+    Box(modifier = modifier.size(40.dp).clickable { tap?.let { DalaBridge.nativeSendTap(it) } }, contentAlignment = Alignment.Center) {
+        val icon = (node.props["text"] as? String) ?: "⚙"
+        Text(icon)
+    }
+}
+
+@Composable
+private fun DalaNavItems(node: DalaNode, modifier: Modifier, horizontal: Boolean) {
+    val items = (node.props["options"] as? List<*>) ?: emptyList<Any?>()
+    val handle = intProp(node.props, "on_change") ?: intProp(node.props, "on_tap")
+    val content: @Composable () -> Unit = {
+        if (items.isNotEmpty()) {
+            items.forEach { item ->
+                val map = item as? Map<*, *>
+                val id = (map?.get("id") as? String) ?: ""
+                val label = (map?.get("label") as? String) ?: id
+                Text(label, modifier = Modifier.padding(6.dp).clickable { handle?.let { DalaBridge.nativeSendChangeStr(it, id) } })
+            }
+        } else {
+            node.children.forEach { RenderNode(it) }
+        }
+    }
+    if (horizontal) Row(modifier = modifier) { content() } else Column(modifier = modifier) { content() }
+}
+
+@Composable
+private fun DalaRadio(node: DalaNode, modifier: Modifier) {
+    val handle = intProp(node.props, "on_change")
+    val label = (node.props["label"] as? String) ?: (node.props["text"] as? String) ?: ""
+    var selected by remember(node.props["value"], node.props["checked"]) { mutableStateOf(boolProp(node.props, "value") ?: boolProp(node.props, "checked") ?: false) }
+    Row(modifier = modifier.clickable(enabled = boolProp(node.props, "enabled") != false) {
+        selected = true
+        handle?.let { DalaBridge.nativeSendChangeBool(it, true) }
+    }, verticalAlignment = Alignment.CenterVertically) {
+        Text(if (selected) "◉" else "○", fontSize = 20.sp)
+        if (label.isNotEmpty()) Text(label, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun DalaSearchBar(node: DalaNode, modifier: Modifier) {
+    val handle = intProp(node.props, "on_change")
+    val placeholder = (node.props["placeholder"] as? String) ?: "Search"
+    val initial = (node.props["text"] as? String) ?: ""
+    var query by remember(initial) { mutableStateOf(initial) }
+    TextField(
+        value = query,
+        onValueChange = { query = it; handle?.let { h -> DalaBridge.nativeSendChangeStr(h, it) } },
+        placeholder = { Text(placeholder) },
+        singleLine = true,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun DalaSegmentedButton(node: DalaNode, modifier: Modifier) {
+    val segments = (node.props["options"] as? List<*>)?.map { item ->
+        when (item) {
+            is Map<*, *> -> (item["label"] as? String) ?: (item["value"] as? String) ?: ""
+            else -> item?.toString() ?: ""
+        }
+    } ?: listOf("One", "Two")
+    val handle = intProp(node.props, "on_change")
+    Row(modifier = modifier) {
+        segments.forEachIndexed { idx, label ->
+            Box(modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFFDDDDDD)).clickable {
+                handle?.let { DalaBridge.nativeSendChangeFloat(it, idx.toFloat()) }
+            }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text(label, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DalaStepper(node: DalaNode, modifier: Modifier) {
+    val steps = (node.props["spans"] as? List<*>) ?: emptyList<Any?>()
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (steps.isNotEmpty()) {
+            steps.forEachIndexed { idx, s ->
+                val text = when (s) { is Map<*, *> -> (s["label"] as? String) ?: (s["text"] as? String) ?: ""; else -> s?.toString() ?: "" }
+                Text("${idx + 1}. $text", fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
+            }
+        } else {
+            Text("Step 1 / 2", fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun DalaSwitch(node: DalaNode, modifier: Modifier) {
+    val handle = intProp(node.props, "on_change")
+    val label = (node.props["text"] as? String) ?: (node.props["label"] as? String) ?: ""
+    var checked by remember(node.props["value"], node.props["checked"]) { mutableStateOf(boolProp(node.props, "value") ?: boolProp(node.props, "checked") ?: false) }
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (label.isNotEmpty()) Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = { new ->
+            checked = new
+            handle?.let { DalaBridge.nativeSendChangeBool(it, new) }
+        })
     }
 }
 
@@ -1722,8 +2198,8 @@ private fun DalaToggle(node: DalaNode, modifier: Modifier) {
     val checked = boolProp(node.props, "value") ?: false
     val color   = colorProp(node.props, "color")
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        node.props["label"]?.let {
-            Text(text = it as String, modifier = Modifier.weight(1f))
+        ((node.props["label"] as? String) ?: (node.props["text"] as? String))?.let {
+            Text(text = it, modifier = Modifier.weight(1f))
         }
         Switch(
             checked         = checked,
@@ -1944,7 +2420,7 @@ private fun DalaWebView(node: DalaNode, modifier: Modifier) {
                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
         AndroidView(
-            modifier = Modifier.weight(1f),
+            modifier = if (LocalInVerticalScroll.current) Modifier.fillMaxWidth().height(200.dp) else Modifier.weight(1f),
             factory  = { ctx ->
                 android.webkit.WebView(ctx).apply {
                     settings.javaScriptEnabled = true
@@ -2022,8 +2498,17 @@ private fun DalaLazyList(node: DalaNode, modifier: Modifier) {
         if (reachedEnd) handle?.let { DalaBridge.nativeSendTap(it) }
     }
 
-    LazyColumn(state = listState, modifier = modifier.fillMaxWidth()) {
-        items(node.children) { child -> RenderNode(child) }
+    // A LazyColumn cannot be measured with unbounded height, which is exactly
+    // what a verticalScroll parent gives its children. Fall back to a plain
+    // Column when nested inside a vertical scroll container.
+    if (LocalInVerticalScroll.current) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            node.children.forEach { child -> RenderNode(child) }
+        }
+    } else {
+        LazyColumn(state = listState, modifier = modifier.fillMaxWidth()) {
+            items(node.children) { child -> RenderNode(child) }
+        }
     }
 }
 
@@ -2034,23 +2519,30 @@ private fun DalaTabBar(node: DalaNode, modifier: Modifier) {
     val handle   = intProp(node.props, "on_tab_select")
     val activeIdx = tabs.indexOfFirst { it["id"] == activeId }.coerceAtLeast(0)
 
-    Scaffold(
-        modifier  = modifier,
-        bottomBar = {
-            NavigationBar {
-                tabs.forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = index == activeIdx,
-                        onClick  = { handle?.let { DalaBridge.nativeSendChangeStr(it, tab["id"] ?: "") } },
-                        label    = { Text(tab["label"] ?: "") },
-                        icon     = { Text(tab["icon"] ?: "○") }
-                    )
-                }
+    val tabBar: @Composable () -> Unit = {
+        NavigationBar {
+            tabs.forEachIndexed { index, tab ->
+                NavigationBarItem(
+                    selected = index == activeIdx,
+                    onClick  = { handle?.let { DalaBridge.nativeSendChangeStr(it, tab["id"] ?: "") } },
+                    label    = { Text(tab["label"] ?: "") },
+                    icon     = { Text(tab["icon"] ?: "○") }
+                )
             }
         }
-    ) { innerPadding ->
-        if (activeIdx < node.children.size) {
-            RenderNode(node.children[activeIdx], Modifier.padding(innerPadding))
+    }
+    if (LocalInVerticalScroll.current) {
+        Column(modifier = modifier) {
+            if (activeIdx < node.children.size) {
+                RenderNode(node.children[activeIdx])
+            }
+            tabBar()
+        }
+    } else {
+        Scaffold(modifier = modifier, bottomBar = tabBar) { innerPadding ->
+            if (activeIdx < node.children.size) {
+                RenderNode(node.children[activeIdx], Modifier.padding(innerPadding))
+            }
         }
     }
 }
@@ -2164,6 +2656,11 @@ private fun longColorProp(props: Map<String, Any?>, key: String): Color? =
         is Long   -> Color(v.toInt())
         is Int    -> Color(v)
         is Double -> Color(v.toLong().toInt())
+        is String -> try {
+            Color(android.graphics.Color.parseColor(v))
+        } catch (_: Throwable) {
+            null
+        }
         else      -> null
     }
 

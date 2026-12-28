@@ -1122,7 +1122,7 @@ defmodule DalaNew.LiveViewPatcher do
         step(1, fun() -> application:start(compiler) end),
         step(2, fun() -> application:start(elixir)   end),
         step(3, fun() -> application:start(logger)   end),
-        step(4, fun() -> dala_nif:platform()          end),
+        step(4, fun() -> 'Elixir.Dala.Platform.Native':platform() end),
         step(5, fun() -> 'Elixir.#{module_name}.DalaApp':start() end),
         timer:sleep(infinity).
 

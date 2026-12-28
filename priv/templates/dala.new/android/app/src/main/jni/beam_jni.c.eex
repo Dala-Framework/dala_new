@@ -12,9 +12,10 @@ jobject g_activity = NULL;
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     g_jvm = vm;
+    dala_set_java_vm((void*)vm);
     JNIEnv* env;
     (*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6);
-    dala_ui_cache_class(env, BRIDGE_CLASS);
+    dala_ui_cache_class((void*)env, BRIDGE_CLASS);
     return JNI_VERSION_1_6;
 }
 

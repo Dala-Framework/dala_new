@@ -4,7 +4,7 @@ defmodule <%= module_name %>.WebViewScreen do
 
   dala do
     attributes do
-      attribute :last_msg, :any, default: nil
+      attribute :last_msg, :string, default: ""
     end
 
     screen name: :webview do

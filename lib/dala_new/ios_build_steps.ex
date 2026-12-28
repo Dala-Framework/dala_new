@@ -62,19 +62,6 @@ defmodule DalaNew.IosBuildSteps do
         RUST_NIF_LIB=$(ls "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)
     fi
 
-    # Minimal C stubs for symbols previously provided by deleted C/ObjC files.
-    # Do not define symbols already exported by libdala_beam_ios.a
-    # (dala_start_beam, dala_init_ui, ...): duplicate definitions break linking.
-    cat > "$BUILD_DIR/dala_legacy_stubs.c" << 'STUB'
-    void dala_ui_cache_class(void *env, const char *name) { (void)env; (void)name; }
-    void dala_init_bridge(void *env, void *activity) { (void)env; (void)activity; }
-    void dala_send_tap(int handle) { (void)handle; }
-    void dala_send_change_str(int handle, const char *value) { (void)handle; (void)value; }
-    void dala_send_change_bool(int handle, int value) { (void)handle; (void)value; }
-    void dala_send_change_float(int handle, double value) { (void)handle; (void)value; }
-    STUB
-    $CC $IFLAGS -c "$BUILD_DIR/dala_legacy_stubs.c" -o "$BUILD_DIR/dala_legacy_stubs.o"
-
     $CC -fobjc-arc -fmodules $IFLAGS \
         -I "$BUILD_DIR" \
         -c ios/AppDelegate.m  -o "$BUILD_DIR/AppDelegate.o"
@@ -103,12 +90,12 @@ defmodule DalaNew.IosBuildSteps do
     if [ -n "$RUST_IOS_LIB" ] && [ -f "$RUST_IOS_LIB" ]; then
         RUST_LINK_ARGS="$RUST_IOS_LIB"
     fi
+    NIF_FORCE_LOAD_ARGS=""
     if [ -n "$RUST_NIF_LIB" ] && [ -f "$RUST_NIF_LIB" ]; then
-        RUST_LINK_ARGS="$RUST_LINK_ARGS $RUST_NIF_LIB"
+        NIF_FORCE_LOAD_ARGS="-Xlinker -force_load -Xlinker $RUST_NIF_LIB"
     fi
     xcrun -sdk iphonesimulator swiftc \
         -target arm64-apple-ios17.0-simulator \
-        "$BUILD_DIR/dala_legacy_stubs.o" \
         "$BUILD_DIR/DalaNode.o" \
         "$BUILD_DIR/DalaBinaryProtocol.o" \
         "$BUILD_DIR/swift_dala.o" \
@@ -124,6 +111,7 @@ defmodule DalaNew.IosBuildSteps do
         "$BUILD_DIR/DalaNFCManager.o" \
         "$BUILD_DIR/DalaNFCCInterface.o" \
         $RUST_LINK_ARGS \
+        $NIF_FORCE_LOAD_ARGS \
         $LIBS \
         -lz -lc++ -lpthread \
         -Xlinker -framework -Xlinker UIKit \

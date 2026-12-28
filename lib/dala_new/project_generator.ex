@@ -5,7 +5,7 @@
 defmodule DalaNew.ProjectGenerator do
   @executable_files ["ios/build.sh"]
   @executable_static ["android/gradlew"]
-  @dala_version "0.12.0"
+  @dala_version "0.12.1"
   @dala_dev_version "0.5.0"
 
   @moduledoc """

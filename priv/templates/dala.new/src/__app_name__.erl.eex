@@ -8,12 +8,15 @@ start() ->
     step(1, fun() -> application:start(compiler) end),
     step(2, fun() -> application:start(elixir)   end),
     step(3, fun() -> application:start(logger)   end),
-    step(4, fun() -> dala_nif:platform()          end),
+    step(4, fun() -> 'Elixir.Dala.Platform.Native':platform() end),
     step(5, fun() -> 'Elixir.<%= module_name %>.App':start() end),
     timer:sleep(infinity).
 
 step(N, Fun) ->
-    dala_nif:log("step " ++ integer_to_list(N) ++ " starting"),
-    Result = (catch Fun()),
-    dala_nif:log("step " ++ integer_to_list(N) ++ " => " ++
-                lists:flatten(io_lib:format("~p", [Result]))).
+    log_msg("step " ++ integer_to_list(N) ++ " starting"),
+    Result = (try Fun() catch C:R -> {C, R} end),
+    log_msg("step " ++ integer_to_list(N) ++ " => " ++
+            lists:flatten(io_lib:format("~p", [Result]))).
+
+log_msg(Msg) ->
+    try 'Elixir.Dala.Platform.Native':log(Msg) catch _:_ -> ok end.

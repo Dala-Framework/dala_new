@@ -10,7 +10,7 @@ defmodule Mix.Tasks.Dala.New do
   @moduledoc """
     Creates a new Dala project with Android and iOS boilerplate.
 
-    Default (Hex) generation targets dala 0.12.0 and dala_dev 0.5.0; pass
+    Default (Hex) generation targets dala 0.12.1 and dala_dev 0.5.0; pass
     `--local` to point at local dala/dala_dev checkouts instead.
 
         mix dala.new APP_NAME [--liveview] [--ios | --android] [--no-install] [--dest DIR] [--local]
