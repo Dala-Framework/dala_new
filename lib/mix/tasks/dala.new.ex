@@ -13,7 +13,7 @@ defmodule Mix.Tasks.Dala.New do
     Default (Hex) generation targets dala 0.12.1 and dala_dev 0.5.0; pass
     `--local` to point at local dala/dala_dev checkouts instead.
 
-        mix dala.new APP_NAME [--liveview] [--ios | --android] [--no-install] [--dest DIR] [--local]
+        mix dala.new APP_NAME [--liveview] [--simple-app] [--no-ml] [--ios | --android] [--no-install] [--dest DIR] [--local]
 
     ## Platform selection
 
@@ -32,12 +32,15 @@ defmodule Mix.Tasks.Dala.New do
   ## Options
 
     * `--liveview`     — generate a Phoenix LiveView app wrapped in a Dala WebView.
-                         mix dala.new my_app --liveview     — generate a Phoenix LiveView app wrapped in a Dala WebView.
                                                   Calls `mix phx.new` to scaffold a Phoenix project, then
                                                   adds the Dala native boilerplate and LiveView bridge patches
                                                   (DalaHook in app.js, dala-bridge element in root.html.heex,
                                                   DalaScreen, dala.exs with liveview_port). Requires
                                                   `phx_new` archive to be installed (`mix archive.install hex phx_new`).
+    * `--simple-app`   — generate a minimal skeleton app (App + Home screen showing "Đà Lạt")
+                         with no extra demo screens, no demo data modules, and no ML starter.
+    * `--no-ml`        — disable the default machine-learning starter (Burn demo) for a
+                         non-simple app. ML starter is included by default.
     * `--ios`          — generate iOS boilerplate only (skip android/)
     * `--android`      — generate Android boilerplate only (skip ios/)
     * `--no-ios`       — alias for `--android` (skip iOS boilerplate)
@@ -105,7 +108,9 @@ defmodule Mix.Tasks.Dala.New do
     android: :boolean,
     dest: :string,
     local: :boolean,
-    liveview: :boolean
+    liveview: :boolean,
+    simple_app: :boolean,
+    ml: :boolean
   ]
 
   @impl Mix.Task
@@ -157,11 +162,15 @@ defmodule Mix.Tasks.Dala.New do
     dest_dir = opts[:dest] || "."
     liveview = opts[:liveview] || false
     {no_ios, no_android} = resolve_platforms!(opts)
+    simple_app = opts[:simple_app] || false
+    ml = resolve_ml(opts, simple_app)
 
     gen_opts = [
       local: opts[:local] || false,
       no_ios: no_ios,
-      no_android: no_android
+      no_android: no_android,
+      simple_app: simple_app,
+      ml: ml
     ]
 
     {dest_dir, liveview, gen_opts}
@@ -200,6 +209,14 @@ defmodule Mix.Tasks.Dala.New do
       Mix.shell().info([:yellow, "* Android skipped — iOS-only project", :reset])
     end
 
+    if gen_opts[:simple_app] do
+      Mix.shell().info([:cyan, "* --simple-app: generating minimal skeleton app", :reset])
+    end
+
+    if gen_opts[:ml] == false and not gen_opts[:simple_app] do
+      Mix.shell().info([:yellow, "* --no-ml: machine-learning starter disabled", :reset])
+    end
+
     if liveview do
       Mix.shell().info([
         :cyan,
@@ -226,6 +243,17 @@ defmodule Mix.Tasks.Dala.New do
     else
       print_next_steps(app_name, opts[:no_install], gen_opts)
     end
+  end
+
+  # ML is on by default for non-simple projects. --no-ml disables it.
+  # --simple-app always disables ML content.
+  defp resolve_ml(opts, true = _simple_app) do
+    _ = opts
+    false
+  end
+
+  defp resolve_ml(opts, false = _simple_app) do
+    Keyword.get(opts, :ml, true)
   end
 
   # ── private ──────────────────────────────────────────────────────────────────
@@ -361,11 +389,7 @@ defmodule Mix.Tasks.Dala.New do
         cd #{app_name}
         mix dala.install                # icon generation + first-run setup
 
-    4. Configure your database in config/dev.exs and run:
-
-        mix ecto.create && mix ecto.migrate
-
-    5. Run the Phoenix server once to download JS/CSS dependencies and compile
+    4. Run the Phoenix server once to download JS/CSS dependencies and compile
        assets. This is required before deploying -- skipping it will result in
        missing assets on device:
 
@@ -374,13 +398,13 @@ defmodule Mix.Tasks.Dala.New do
        Open http://localhost:<liveview_port from dala.exs> in your browser to
        confirm it loads, then stop the server (Ctrl-C).
 
-    6. iOS only — if you're targeting a physical iPhone, register the bundle
+    5. iOS only — if you're targeting a physical iPhone, register the bundle
        ID with Apple and download a provisioning profile (one-time setup;
        skip for the simulator):
 
         mix dala.provision
 
-    7. Deploy to device (first time — builds native APK/iOS app):
+    6. Deploy to device (first time — builds native APK/iOS app):
 
         mix dala.deploy --native
 

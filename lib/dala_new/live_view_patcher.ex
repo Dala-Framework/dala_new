@@ -206,7 +206,7 @@ defmodule DalaNew.LiveViewPatcher do
   committed to the app repo. `port` is the app's derived LiveView port (see
   `DalaNew.ProjectGenerator.liveview_port/1`) so two installed apps don't collide.
   """
-  def dala_live_app_content(module_name, app_name, port \\ 4200) do
+  def dala_live_app_content(module_name, app_name, port \\ 4200, ml_enabled \\ false) do
     """
     defmodule #{module_name}.DalaApp do
       @moduledoc ~S'''
@@ -225,6 +225,7 @@ defmodule DalaNew.LiveViewPatcher do
 
       def start do
         Dala.Platform.NativeLogger.install()
+#{if ml_enabled, do: "\n        _ = Dala.ML.setup()\n", else: ""}
 
         # On-device, Mix config files are not loaded — set Phoenix endpoint
         # config explicitly before starting applications so the endpoint knows
@@ -252,20 +253,9 @@ defmodule DalaNew.LiveViewPatcher do
           live_view: [signing_salt: signing_salt]
         )
 
-        # ecto_sqlite3 must be started before #{app_name} so its NIF is loaded
-        # before the Repo supervisor tries to open the database.
-        {:ok, _} = Application.ensure_all_started(:ecto_sqlite3)
-
         # Start the Phoenix application and all its children.
-        # This boots the endpoint, repo, pubsub, telemetry, etc.
+        # This boots the CubDB store, endpoint, pubsub, telemetry, etc.
         {:ok, _} = Application.ensure_all_started(:#{app_name})
-
-        # Run any pending Ecto migrations. DALA_BEAMS_DIR is set by the native
-        # launcher to the flat deploy directory; migrations are copied there at
-        # build time. Falls back to Application.app_dir when running in dev.
-        Ecto.Migrator.with_repo(#{module_name}.Repo, fn _repo ->
-          Ecto.Migrator.run(#{module_name}.Repo, migrations_dir(), :up, all: true)
-        end)
 
         # ComponentRegistry is normally started by Dala.App but we bypass that.
         # Start it standalone so Dala.Screen.start_root can render components.
@@ -278,13 +268,6 @@ defmodule DalaNew.LiveViewPatcher do
         # Start Erlang distribution so `mix dala.connect` can attach.
         cookie = Dala.Dist.cookie_from_env("#{app_name}_DIST_COOKIE", "#{app_name}")
         Dala.Dist.ensure_started(node: :"#{app_name}_android@127.0.0.1", cookie: cookie)
-      end
-
-      defp migrations_dir do
-        case System.get_env("DALA_BEAMS_DIR") do
-          nil -> Application.app_dir(:#{app_name}, "priv/repo/migrations")
-          beams_dir -> Path.join([beams_dir, "priv", "repo", "migrations"])
-        end
       end
     end
     """
@@ -330,123 +313,154 @@ defmodule DalaNew.LiveViewPatcher do
     """
   end
 
-  @doc "Generates `lib/<app>/repo.ex` — Ecto.Repo backed by SQLite3."
-  def repo_content(module_name, app_name) do
+  @doc "Generates `lib/<app>/db.ex` — the CubDB store wrapper."
+  def db_content(module_name, app_name) do
     """
-    defmodule #{module_name}.Repo do
-      use Ecto.Repo,
-        otp_app: :#{app_name},
-        adapter: Ecto.Adapters.SQLite3
+    defmodule #{module_name}.DB do
+      @moduledoc "CubDB-backed persistence for #{app_name}."
 
-      @impl true
-      def init(_type, config) do
-        db_path =
-          case System.get_env("DALA_DATA_DIR") do
-              nil -> config[:database] || Path.join(File.cwd!(), "#{app_name}.db")
-              dir -> Path.join(dir, "app.db")
-            end
+      def start_link(opts \\\\ []) do
+        data_dir = Keyword.get(opts, :data_dir, default_data_dir())
+        File.mkdir_p!(data_dir)
+        name = Keyword.get(opts, :name, __MODULE__)
 
-        {:ok, Keyword.merge(config, database: db_path, pool_size: 1)}
+        CubDB.start_link(
+          data_dir: data_dir,
+          name: name,
+          auto_file_sync: true,
+          auto_compact: true
+        )
+      end
+
+      def default_data_dir do
+        base =
+          System.get_env("DALA_DATA_DIR") ||
+            Path.join(File.cwd!(), "priv/data")
+
+        Path.join(base, "cubdb")
       end
     end
     """
   end
 
-  @doc "Generates `lib/<app>/note.ex` — the Note Ecto schema."
+  @doc "Generates `lib/<app>/note.ex` — the plain Note struct."
   def note_content(module_name) do
     """
     defmodule #{module_name}.Note do
-      use Ecto.Schema
-      import Ecto.Changeset
+      @moduledoc "A note persisted in CubDB."
 
-      schema "notes" do
-        field :title, :string, default: ""
-        field :body, :string, default: ""
-        timestamps(type: :utc_datetime)
-      end
-
-      def changeset(note, attrs) do
-        note
-        |> cast(attrs, [:title, :body])
-      end
+      defstruct [:id, title: "", body: "", inserted_at: nil, updated_at: nil]
     end
     """
   end
 
-  @doc "Generates `lib/<app>/notes.ex` — the Notes context with seed data."
+  @doc "Generates `lib/<app>/notes.ex` — the Notes context backed by CubDB."
   def notes_content(module_name, _app_name) do
     """
     defmodule #{module_name}.Notes do
-      import Ecto.Query
-      alias #{module_name}.{Repo, Note}
+      @moduledoc "Notes CRUD backed by CubDB."
+
+      alias #{module_name}.{DB, Note}
+
+      @counter_key :next_note_id
+      @seeded_key :notes_seeded
 
       @seeds [
         %{title: "Welcome to Dala", body: "LiveView is running on-device inside a WKWebView. The full Phoenix stack — Bandit, Plug, LiveView WebSocket — runs entirely on the device.\\n\\nTry editing this note!"},
         %{title: "How it works", body: "The app boots the BEAM, starts the Phoenix endpoint on 127.0.0.1 (port set in dala.exs), then loads it in a native WebView.\\n\\nLiveView handles all UI updates over a WebSocket — no page reloads needed."},
-        %{title: "Things to try", body: "• Create a new note with the + button\\n• Edit any note — changes persist to SQLite\\n• Delete notes by tapping the × button\\n• Check out the About tab"},
+        %{title: "Things to try", body: "• Create a new note with the + button\\n• Edit any note — changes persist in CubDB\\n• Delete notes by tapping the × button\\n• Check out the About tab"},
       ]
 
       def list do
-        Repo.all(from n in Note, order_by: [desc: n.updated_at])
-        |> maybe_seed()
+        notes = load_all()
+
+        if notes == [] and CubDB.get(DB, @seeded_key) != true do
+          seed()
+        else
+          notes
+        end
       end
 
-      def get(id), do: Repo.get(Note, id)
+      def get(id) do
+        case parse_id(id) do
+          nil -> nil
+          id -> CubDB.get(DB, {:notes, id})
+        end
+      end
 
       def create do
-        %Note{}
-        |> Note.changeset(%{title: "", body: ""})
-        |> Repo.insert!()
+        now = DateTime.utc_now()
+        note = %Note{title: "", body: "", inserted_at: now, updated_at: now}
+        get(insert_note(note))
       end
 
       def update(id, attrs) do
-        case Repo.get(Note, id) do
-          nil -> nil
+        case get(id) do
+          nil ->
+            nil
+
           note ->
-            note
-            |> Note.changeset(attrs)
-            |> Repo.update!()
+            now = DateTime.utc_now()
+            title = Map.get(attrs, :title, Map.get(attrs, "title", note.title))
+            body = Map.get(attrs, :body, Map.get(attrs, "body", note.body))
+            updated = %{note | title: title, body: body, updated_at: now}
+            :ok = CubDB.put(DB, {:notes, note.id}, updated)
+            updated
         end
       end
 
       def delete(id) do
-        case Repo.get(Note, id) do
+        case parse_id(id) do
           nil -> :ok
-          note -> Repo.delete!(note)
+          id -> CubDB.delete(DB, {:notes, id})
         end
-        :ok
       end
 
-      defp maybe_seed([]) do
-        now = DateTime.utc_now() |> DateTime.truncate(:second)
+      defp load_all do
+        DB
+        |> CubDB.select(min_key: {:notes, 0}, max_key: {:notes, nil})
+        |> Enum.map(fn {_key, note} -> note end)
+        |> Enum.sort_by(&DateTime.to_unix(&1.updated_at, :microsecond), :desc)
+      end
+
+      defp seed do
+        now = DateTime.utc_now()
+
         @seeds
         |> Enum.with_index()
         |> Enum.each(fn {attrs, i} ->
           ts = DateTime.add(now, -i * 3600, :second)
-          Repo.insert!(%Note{title: attrs.title, body: attrs.body, inserted_at: ts, updated_at: ts})
+          note = %Note{title: attrs.title, body: attrs.body, inserted_at: ts, updated_at: ts}
+          insert_note(note)
         end)
-        Repo.all(from n in Note, order_by: [desc: n.updated_at])
+
+        :ok = CubDB.put(DB, @seeded_key, true)
+        load_all()
       end
-      defp maybe_seed(notes), do: notes
-    end
-    """
-  end
 
-  @doc "Generates the create_notes Ecto migration."
-  def migration_content(app_name) do
-    module = app_name |> Macro.camelize()
+      defp insert_note(note) do
+        CubDB.transaction(DB, fn tx ->
+          id = (CubDB.Tx.get(tx, @counter_key) || 0) + 1
 
-    """
-    defmodule #{module}.Repo.Migrations.CreateNotes do
-      use Ecto.Migration
+          tx =
+            tx
+            |> CubDB.Tx.put(@counter_key, id)
+            |> CubDB.Tx.put({:notes, id}, %{note | id: id})
 
-      def change do
-        create table(:notes) do
-          add :title, :string, default: ""
-          add :body, :text, default: ""
-          timestamps(type: :utc_datetime)
+          {:commit, tx, id}
+        end)
+      end
+
+      defp parse_id(id) when is_integer(id) and id > 0, do: id
+
+      defp parse_id(id) when is_binary(id) do
+        case Integer.parse(id) do
+          {n, ""} when n > 0 -> n
+          _ -> nil
         end
       end
+
+      defp parse_id(_), do: nil
     end
     """
   end
@@ -779,7 +793,7 @@ defmodule DalaNew.LiveViewPatcher do
     OpenSSL); copies runtime_tools/asn1/public_key from the host OTP
   - Builds and deploys JS/CSS assets to BEAMS_DIR/priv/static/ so Plug.Static
     can serve them (code:priv_dir(:app) resolves relative to the flat BEAMS_DIR)
-  - No exqlite NIF cross-compile (no Ecto in LiveView projects)
+  - No native data-layer NIFs are required (CubDB is pure Elixir)
   """
   def liveview_build_sh_content(module_name, app_name) do
     display_name = module_name
@@ -1213,6 +1227,135 @@ defmodule DalaNew.LiveViewPatcher do
 
     (Enum.take(lines, insert_at) ++ [""] ++ hook_lines ++ Enum.drop(lines, insert_at))
     |> Enum.join("\n")
+  end
+
+
+  def simple_home_live_content(module_name, _app_name) do
+    """
+    defmodule #{module_name}Web.HomeLive do
+      use #{module_name}Web, :live_view
+
+      def mount(_params, _session, socket) do
+        {:ok, assign(socket, :page_title, "Home")}
+      end
+
+      def render(assigns) do
+        ~H\"\"\"
+        <div class="min-h-screen flex items-center justify-center bg-white">
+          <h1 class="text-4xl font-bold text-gray-900">Đà Lạt</h1>
+        </div>
+        \"\"\"
+      end
+    end
+    """
+  end
+
+  def starter_home_live_content(module_name, _app_name, ml_enabled \\ false) do
+    ml_link =
+      if ml_enabled do
+        "\n            <.link navigate=\\\"/ml\\\" class=\\\"block rounded-xl border border-gray-200 bg-white px-4 py-4 text-gray-900 font-medium shadow-sm\\\">\\n              ML Burn Demo\\n            </.link>\n"
+      else
+        ""
+      end
+
+    """
+    defmodule #{module_name}Web.HomeLive do
+      use #{module_name}Web, :live_view
+
+      def mount(_params, _session, socket) do
+        {:ok, assign(socket, :page_title, "Home")}
+      end
+
+      def render(assigns) do
+        ~H\"\"\"
+        <div class="px-4 pt-6 max-w-lg mx-auto">
+          <h1 class="text-2xl font-bold text-gray-900 mb-2">#{module_name}</h1>
+          <p class="text-sm text-gray-500 mb-6">Multi-screen Dala LiveView starter</p>
+
+          <div class="space-y-3">
+            <.link navigate="/about" class="block rounded-xl border border-gray-200 bg-white px-4 py-4 text-gray-900 font-medium shadow-sm">
+              About
+            </.link>
+    #{ml_link}      </div>
+        </div>
+        \"\"\"
+      end
+    end
+    """
+  end
+
+  def starter_about_live_content(module_name, _app_name) do
+    """
+    defmodule #{module_name}Web.AboutLive do
+      use #{module_name}Web, :live_view
+
+      def mount(_params, _session, socket) do
+        {:ok, assign(socket, :page_title, "About")}
+      end
+
+      def render(assigns) do
+        ~H\"\"\"
+        <div class="px-4 pt-6 max-w-lg mx-auto">
+          <h1 class="text-2xl font-bold text-gray-900 mb-4">About</h1>
+          <p class="text-gray-700 mb-6">This is a multi-screen Dala LiveView starter app.</p>
+          <.link navigate="/" class="text-indigo-600 font-medium">Back home</.link>
+        </div>
+        \"\"\"
+      end
+    end
+    """
+  end
+
+  def ml_live_content(module_name, _app_name) do
+    """
+    defmodule #{module_name}Web.MlLive do
+      use #{module_name}Web, :live_view
+
+      def mount(_params, _session, socket) do
+        {status, output} = run_burn_demo()
+        {:ok, assign(socket, page_title: "ML Burn Demo", ml_status: status, ml_output: output)}
+      end
+
+      def handle_event("run_demo", _params, socket) do
+        {status, output} = run_burn_demo()
+        {:noreply, assign(socket, ml_status: status, ml_output: output)}
+      end
+
+      def render(assigns) do
+        ~H\"\"\"
+        <div class="px-4 pt-6 max-w-lg mx-auto">
+          <h1 class="text-2xl font-bold text-gray-900 mb-2">ML Burn Demo</h1>
+          <p class="text-sm text-gray-500 mb-4">Burn flow status</p>
+          <div class="rounded-xl border border-gray-200 bg-white p-4 mb-4">
+            <p class="font-medium text-gray-900 mb-2">{@ml_status}</p>
+            <p class="text-sm text-gray-600 break-words">{@ml_output}</p>
+          </div>
+          <button phx-click="run_demo" class="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium">Run Burn Demo</button>
+          <div class="mt-6">
+            <.link navigate="/" class="text-indigo-600 font-medium">Back home</.link>
+          </div>
+        </div>
+        \"\"\"
+      end
+
+      defp run_burn_demo do
+        _ = Dala.ML.setup()
+
+        if Dala.ML.Burn.available?() do
+          info = Dala.ML.Burn.device_info()
+
+          case Dala.ML.Burn.smoke_test() do
+            :ok -> {"Burn flow OK", "Device: \#{inspect(info)}"}
+            {:error, reason} -> {"Burn unavailable", "Reason: \#{inspect(reason)} | Device: \#{inspect(info)}"}
+          end
+        else
+          {"Burn unavailable", "Dala.ML.Burn is not available on this runtime."}
+        end
+      rescue
+        e -> {"Burn error", Exception.message(e)}
+      end
+    end
+    """
   end
 
   defp register_hook_in_live_socket(content) do

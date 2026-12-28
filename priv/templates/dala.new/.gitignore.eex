@@ -1,5 +1,6 @@
 /_build/
 /deps/
+/priv/data/
 /doc/
 /.fetch
 *.ez

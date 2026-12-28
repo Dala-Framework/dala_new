@@ -136,7 +136,7 @@ defmodule DalaNew.LiveViewPatcherTest do
       defp deps do
         [
           {:phoenix, "~> 1.7"},
-          {:ecto, "~> 3.0"}
+          {:jason, "~> 1.4"}
         ]
       end
     end
@@ -173,7 +173,7 @@ defmodule DalaNew.LiveViewPatcherTest do
         )
 
       assert result =~ ~s({:phoenix, "~> 1.7"})
-      assert result =~ ~s({:ecto, "~> 3.0"})
+      assert result =~ ~s({:jason, "~> 1.4"})
     end
 
     test "is idempotent — does not double-inject if :dala already present" do
@@ -441,7 +441,7 @@ defmodule DalaNew.LiveViewPatcherTest do
         |> Enum.uniq()
 
       expected =
-        ~w(DalaNode.m DalaBinaryProtocol.m DalaViewModel.swift DalaRootView.swift DalaDemo-Bridging-Header.h rust)
+        ~w(DalaNode.m DalaBinaryProtocol.m DalaCompat.m DalaViewModel.swift DalaRootView.swift DalaDemo-Bridging-Header.h rust)
 
       assert "DalaBinaryProtocol.m" in sources
 
@@ -523,64 +523,52 @@ defmodule DalaNew.LiveViewPatcherTest do
     end
   end
 
-  # ── dala_live_app_content/4 — Ecto additions ───────────────────────────────────
+  # ── dala_live_app_content/4 — CubDB wiring ────────────────────────────────────
 
-  describe "dala_live_app_content/3 ecto additions" do
+  describe "dala_live_app_content/3 CubDB wiring" do
     defp live_app do
       LiveViewPatcher.dala_live_app_content("MyApp", "my_app")
     end
 
-    test "starts ecto_sqlite3 before the app" do
+    test "starts the app without Ecto startup or migrator" do
       content = live_app()
-      assert content =~ "ensure_all_started(:ecto_sqlite3)"
-      ecto_part = String.split(content, "ensure_all_started(:ecto_sqlite3)") |> List.last()
-      refute ecto_part |> String.contains?("ensure_all_started(:MyApp)")
-    end
-
-    test "runs Ecto.Migrator after app start" do
-      content = live_app()
-      assert content =~ "Ecto.Migrator.with_repo(MyApp.Repo"
-      assert content =~ "Ecto.Migrator.run"
-      assert content =~ ":up, all: true"
-    end
-
-    test "has migrations_dir/0 that reads DALA_BEAMS_DIR" do
-      content = live_app()
-      assert content =~ "defp migrations_dir"
-      assert content =~ "DALA_BEAMS_DIR"
+      assert content =~ "ensure_all_started(:my_app)"
+      refute content =~ "ecto_sqlite3"
+      refute content =~ "Ecto.Migrator"
+      refute content =~ "migrations_dir"
+      refute content =~ "DALA_BEAMS_DIR"
     end
   end
 
-  # ── repo_content/2 ────────────────────────────────────────────────────────────
+  # ── db_content/2 ──────────────────────────────────────────────────────────────
 
-  describe "repo_content/2" do
-    defp repo, do: LiveViewPatcher.repo_content("MyApp", "my_app")
+  describe "db_content/2" do
+    defp db, do: LiveViewPatcher.db_content("MyApp", "my_app")
 
-    test "has correct module name and otp_app" do
-      assert repo() =~ "defmodule MyApp.Repo"
-      assert repo() =~ "otp_app: :my_app"
-      assert repo() =~ "Ecto.Adapters.SQLite3"
+    test "has correct module name and CubDB start" do
+      assert db() =~ "defmodule MyApp.DB"
+      assert db() =~ "CubDB.start_link"
+      assert db() =~ "auto_file_sync: true"
+      assert db() =~ "auto_compact: true"
     end
 
-    test "init/2 reads DALA_DATA_DIR" do
-      assert repo() =~ "DALA_DATA_DIR"
-      assert repo() =~ "app.db"
-    end
-
-    test "init/2 sets pool_size: 1" do
-      assert repo() =~ "pool_size: 1"
+    test "resolves data dir from DALA_DATA_DIR and local fallback" do
+      assert db() =~ "DALA_DATA_DIR"
+      assert db() =~ ~s|Path.join(base, "cubdb")|
+      assert db() =~ ~s|Path.join(File.cwd!(), "priv/data")|
     end
   end
 
   # ── note_content/1 ────────────────────────────────────────────────────────────
 
   describe "note_content/1" do
-    test "has correct module and schema" do
+    test "has correct module and plain struct fields" do
       content = LiveViewPatcher.note_content("MyApp")
       assert content =~ "defmodule MyApp.Note"
-      assert content =~ ~s(schema "notes")
-      assert content =~ "field :title"
-      assert content =~ "field :body"
+      assert content =~ "defstruct"
+      assert content =~ "title"
+      assert content =~ "body"
+      refute content =~ "Ecto.Schema"
     end
   end
 
@@ -589,9 +577,11 @@ defmodule DalaNew.LiveViewPatcherTest do
   describe "notes_content/2" do
     defp notes, do: LiveViewPatcher.notes_content("MyApp", "my_app")
 
-    test "has correct module and alias" do
+    test "has correct module and CubDB alias" do
       assert notes() =~ "defmodule MyApp.Notes"
-      assert notes() =~ "alias MyApp.{Repo, Note}"
+      assert notes() =~ "alias MyApp.{DB, Note}"
+      assert notes() =~ "CubDB.select"
+      assert notes() =~ "CubDB.transaction"
     end
 
     test "has list/0, get/1, create/0, update/2, delete/1" do
@@ -603,21 +593,12 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert content =~ "def delete(id)"
     end
 
-    test "seeds on first load" do
-      assert notes() =~ "maybe_seed"
+    test "seeds once on first load and persists in CubDB" do
+      assert notes() =~ ":notes_seeded"
       assert notes() =~ "Welcome to Dala"
-    end
-  end
-
-  # ── migration_content/0 ───────────────────────────────────────────────────────
-
-  describe "migration_content/1" do
-    test "creates notes table with title and body" do
-      content = LiveViewPatcher.migration_content("my_app")
-      assert content =~ "MyApp.Repo.Migrations.CreateNotes"
-      assert content =~ "create table(:notes)"
-      assert content =~ "add :title"
-      assert content =~ "add :body"
+      assert notes() =~ "persist in CubDB"
+      refute notes() =~ "SQLite"
+      refute notes() =~ "Ecto"
     end
   end
 

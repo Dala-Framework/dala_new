@@ -79,6 +79,24 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert a.dala_version == "0.12.1"
       assert a.dala_dev_version == "0.5.0"
     end
+
+    test "defaults to ml enabled and not simple_app" do
+      a = ProjectGenerator.assigns("my_app")
+      assert a.ml_enabled == true
+      assert a.simple_app == false
+    end
+
+    test "supports --no-ml by disabling ml" do
+      a = ProjectGenerator.assigns("my_app", ml: false)
+      assert a.ml_enabled == false
+      assert a.simple_app == false
+    end
+
+    test "simple_app disables ml even when ml is true" do
+      a = ProjectGenerator.assigns("my_app", simple_app: true, ml: true)
+      assert a.simple_app == true
+      assert a.ml_enabled == false
+    end
   end
 
   # ── liveview_phoenix_owned?/3 ────────────────────────────────────────────────
@@ -130,7 +148,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert owned?("lib/app_name/webview.ex.eex")
     end
 
-    test "blocks anything under priv/ (apply_liveview_patches owns repo migrations)" do
+    test "blocks anything under priv/ (LiveView projects do not copy native priv assets)" do
       assert owned?("priv/static/something.txt")
       assert owned?("priv/repo/migrations/foo.exs")
     end
@@ -484,19 +502,17 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "libdala_beam.so"
     end
 
-    test "CMakeLists.txt has no deleted C sources and declares Rust jniLibs requirement",
-         %{tmp: tmp} do
+    test "CMakeLists.txt has no deleted C sources and builds/link Rust libs", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
 
       refute content =~ "dala_nif.c"
       refute content =~ "dala_beam.c"
       refute content =~ "driver_tab_android.c"
-      assert content =~ "jniLibs/${ANDROID_ABI}"
-      assert content =~ "libdala_beam.so"
-      assert content =~ "libdala_nif.so"
-      assert content =~ "message(WARNING"
+      assert content =~ "native/dala_nif/Cargo.toml"
+      assert content =~ "android/jni/rust/Cargo.toml"
       assert content =~ "beam_jni.c"
+      assert content =~ "target_link_libraries(testapp\n    PRIVATE"
     end
 
     test "assigns jni_package escapes underscores correctly" do
@@ -567,7 +583,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "ios/dala_beam.m"
       refute content =~ "ios/driver_tab_ios.c"
       refute content =~ "void dala_start_beam"
-      assert content =~ "void dala_send_tap"
+      assert content =~ "DalaCompat.m"
     end
 
     test "build.sh only references iOS sources that exist in dala 0.12.0", %{tmp: tmp} do
@@ -580,7 +596,7 @@ defmodule DalaNew.ProjectGeneratorTest do
         |> Enum.uniq()
 
       expected =
-        ~w(DalaNode.m DalaBinaryProtocol.m DalaViewModel.swift DalaRootView.swift DalaDemo-Bridging-Header.h rust)
+        ~w(DalaNode.m DalaBinaryProtocol.m DalaCompat.m DalaViewModel.swift DalaRootView.swift DalaDemo-Bridging-Header.h rust)
 
       assert "DalaBinaryProtocol.m" in sources
 
@@ -721,7 +737,7 @@ defmodule DalaNew.ProjectGeneratorTest do
     test "build.sh BEAMS_DIR uses app_name not a hardcoded value", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "ios/build.sh"))
-      assert content =~ ~s(BEAMS_DIR="$OTP_ROOT/test_app")
+      assert content =~ ~s(BEAMS_DIR="$OTP_ROOT/otp/test_app")
       refute content =~ "beamhello"
     end
 
@@ -731,277 +747,140 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "Elixir.TestApp.App.beam"
     end
 
-    # ── Storage demo uses public Dala.Storage facade ──────────────────────────
+    # ── Default multi-screen starter (no legacy demo screen set) ──────────────
 
-    test "storage_screen.ex uses public Dala.Storage facade with tuple location inputs",
-         %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/storage_screen.ex"))
-
-      assert content =~ ~s(@test_file "test_app_test.txt")
-      assert content =~ "Dala.Storage.write("
-      assert content =~ ~s({:documents, @test_file})
-      assert content =~ "Dala.Storage.list(:documents)"
-      assert content =~ "Dala.Storage.delete({:documents, @test_file})"
-      refute content =~ "Dala.Storage.Storage"
-      refute content =~ "dir(:documents)"
-      refute content =~ "Path.join(Dala.Storage"
-    end
-
-    test "storage_screen.ex handles structured errors without raising", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/storage_screen.ex"))
-
-      assert content =~ ~r/\{:error, reason\} ->/
-      assert content =~ ~S|status: "write error: #{format_reason(reason)}"|
-      assert content =~ ~S|status: "list error: #{format_reason(reason)}"|
-      assert content =~ ~S|status: "delete error: #{format_reason(reason)}"|
-      assert content =~ "defp format_reason(reason) when is_atom(reason)"
-    end
-
-    # ── State persistence ─────────────────────────────────────────────────────
-    #
-    # The home screen reads the persisted theme from Dala.Platform.State on mount so the
-    # user's last selection is restored after an app kill. Theme changes are
-    # written through to Dala.Platform.State so they survive the next restart.
-
-    # ── Rock Paper Scissors (Ecto demo) ───────────────────────────────────────
-
-    test "generates lib/app_name/round.ex schema", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      assert File.exists?(Path.join(dir, "lib/test_app/round.ex"))
-    end
-
-    test "round.ex uses correct module name and schema", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/round.ex"))
-      assert content =~ "defmodule TestApp.Round"
-      assert content =~ ~s(schema "rounds")
-      assert content =~ "user_choice"
-      assert content =~ "computer_choice"
-      assert content =~ "result"
-    end
-
-    test "generates rounds migration", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      migrations = Path.join(dir, "priv/repo/migrations")
-      assert File.ls!(migrations) |> Enum.any?(&String.contains?(&1, "create_rounds"))
-    end
-
-    test "rounds migration creates the rounds table", %{tmp: tmp} do
+    test "default native generation emits multi-screen starter without legacy demo files", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
-      migration =
-        Path.join(dir, "priv/repo/migrations")
-        |> File.ls!()
-        |> Enum.find(&String.contains?(&1, "create_rounds"))
+      assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
 
-      content = File.read!(Path.join(dir, "priv/repo/migrations/#{migration}"))
-      assert content =~ "TestApp.Repo.Migrations.CreateRounds"
-      assert content =~ "create table(:rounds)"
+      for legacy <- ~w(audio_screen camera_screen dice_screen list_screen storage_screen text_screen webview_screen db round rounds) do
+        refute File.exists?(Path.join(dir, "lib/test_app/#{legacy}.ex")), "legacy #{legacy}.ex should not be generated"
+      end
     end
 
-    test "app.ex runs migrations on start", %{tmp: tmp} do
+    test "default app.ex wires multi-screen starter and ML setup", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "lib/test_app/app.ex"))
-      assert content =~ "Ecto.Migrator"
+
+      assert content =~ "TestApp.HomeScreen"
+      assert content =~ "TestApp.InfoScreen"
+      assert content =~ "TestApp.MlScreen"
+      assert content =~ "Dala.ML.setup()"
+      refute content =~ "TestApp.DB.start_link()"
     end
 
-    test "list_screen.ex is the RPS game screen", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/list_screen.ex"))
-      assert content =~ "Rock Paper Scissors"
-      assert content =~ "TestApp.Round"
-      assert content =~ "TestApp.Repo"
-    end
-
-    test "list_screen.ex has win/loss/draw outcome logic", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/list_screen.ex"))
-      assert content =~ ~s("win")
-      assert content =~ ~s("loss")
-      assert content =~ ~s("draw")
-    end
-
-    test "list_screen.ex uses Process.send_after for reveal delay", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/list_screen.ex"))
-      assert content =~ "Process.send_after"
-      assert content =~ ":reveal"
-    end
-
-    test "home_screen.ex nav button label is Rock Paper Scissors", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
-      assert content =~ "Rock Paper Scissors"
-      refute content =~ "Browse List"
-    end
-
-    test "text_screen.ex restores draft text from Dala.Platform.State on mount", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/text_screen.ex"))
-      assert content =~ "Dala.Platform.State.get(:draft_text"
-      assert content =~ "Dala.Platform.State.put(:draft_text"
-    end
-
-    test "home_screen.ex restores theme from Dala.Platform.State on mount", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
-      assert content =~ "Dala.Platform.State.get(:theme"
-    end
-
-    test "home_screen.ex persists theme selection via Dala.Platform.State.put", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
-      assert content =~ "Dala.Platform.State.put(:theme"
-    end
-
-    test "home_screen.ex does not eagerly evaluate Path.expand in System.get_env default",
-         %{tmp: tmp} do
-      # Regression: `System.get_env("ROOTDIR", Path.expand("~/..."))` evaluates
-      # the second argument unconditionally, and `Path.expand("~/...")` calls
-      # `System.user_home!()` which raises on Android (no `HOME` env var set
-      # by dala_beam.c). That kills the screen GenServer's init silently and
-      # the app stays on the "Starting BEAM…" splash forever. The fix is to
-      # lazy-evaluate the fallback via a helper that uses `case` or `||`.
+    test "default home screen navigates to info and ml screens", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
 
-      refute content =~ ~s|System.get_env("ROOTDIR", Path.expand|,
-             "home_screen.ex eagerly evaluates Path.expand as the default arg " <>
-               "to System.get_env — this raises on Android where HOME is unset " <>
-               "and crashes the screen's init. Use a `case` or `||` helper so " <>
-               "the fallback only fires when ROOTDIR is missing."
+      assert content =~ "Multi-screen Dala starter"
+      assert content =~ "open_info"
+      assert content =~ "open_ml"
+      assert content =~ "TestApp.InfoScreen"
+      assert content =~ "TestApp.MlScreen"
     end
 
-    # ── Ecto SQLite layer ─────────────────────────────────────────────────────
-    #
-    # Every generated app ships with Ecto + ecto_sqlite3 so developers get a
-    # familiar Repo API without any extra setup. The native code (dala_beam.c /
-    # dala_beam.m) sets DALA_DATA_DIR to the platform's persistent storage dir;
-    # Repo.init/2 reads it to place the database file.
-
-    test "mix.exs includes ecto_sqlite3 dependency", %{tmp: tmp} do
+    test "ml screen demonstrates a Burn flow via public Dala.ML APIs", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "mix.exs"))
-      assert content =~ "ecto_sqlite3"
+      content = File.read!(Path.join(dir, "lib/test_app/ml_screen.ex"))
+
+      assert content =~ "defmodule TestApp.MlScreen"
+      assert content =~ "Dala.ML.setup()"
+      assert content =~ "Dala.ML.Burn.available?()"
+      assert content =~ "Dala.ML.Burn.device_info()"
+      assert content =~ "Dala.ML.Burn.smoke_test()"
+      refute content =~ "Dala.ML.Burn.configure!("
     end
 
-    test "generates lib/test_app/repo.ex", %{tmp: tmp} do
+    test "--no-ml keeps multi-screen starter without ML screen or setup", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp, ml: false)
+
+      assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
+
+      app = File.read!(Path.join(dir, "lib/test_app/app.ex"))
+      home = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
+      refute app =~ "MlScreen"
+      refute app =~ "Dala.ML.setup()"
+      refute home =~ "open_ml"
+      assert home =~ "open_info"
+    end
+
+    test "--simple-app generates only minimal app and home screen with Đà Lạt", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp, simple_app: true)
+
+      assert File.exists?(Path.join(dir, "lib/test_app/app.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/db.ex"))
+
+      home = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
+      app = File.read!(Path.join(dir, "lib/test_app/app.ex"))
+      assert home =~ "Đà Lạt"
+      refute home =~ "open_info"
+      refute home =~ "open_ml"
+      refute app =~ "Dala.ML.setup()"
+      refute app =~ "InfoScreen"
+      refute app =~ "MlScreen"
+    end
+
+    test "does not generate migrations", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      assert File.exists?(Path.join(dir, "lib/test_app/repo.ex"))
+      refute File.exists?(Path.join(dir, "priv/repo/migrations"))
     end
 
-    test "repo.ex uses correct module name and otp_app", %{tmp: tmp} do
+    test "generates config/config.exs without Ecto config", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/repo.ex"))
-      assert content =~ "defmodule TestApp.Repo"
-      assert content =~ "otp_app: :test_app"
-      assert content =~ "Ecto.Adapters.SQLite3"
+      path = Path.join(dir, "config/config.exs")
+      assert File.exists?(path)
+      refute File.read!(path) =~ "ecto_repos"
     end
 
-    test "repo.ex init/2 reads DALA_DATA_DIR and sets pool_size: 1", %{tmp: tmp} do
+    test "does not generate repo.ex or migrations", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/repo.ex"))
-      assert content =~ "DALA_DATA_DIR"
-      assert content =~ "pool_size: 1"
-      assert content =~ "app.db"
+      refute File.exists?(Path.join(dir, "lib/test_app/repo.ex"))
+      refute File.exists?(Path.join(dir, "priv/repo/migrations"))
     end
 
-    test "app.ex starts ecto_sqlite3 apps and Repo in on_start", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/app.ex"))
-      assert content =~ "ensure_all_started(:ecto_sqlite3)"
-      assert content =~ "TestApp.Repo.start_link()"
-    end
-
-    test "generates config/config.exs", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      assert File.exists?(Path.join(dir, "config/config.exs"))
-    end
-
-    test "config.exs registers ecto_repos", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "config/config.exs"))
-      assert content =~ "ecto_repos: [TestApp.Repo]"
-      assert content =~ ":test_app"
-    end
-
-    test "generates priv/repo/migrations/.keep", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      assert File.exists?(Path.join(dir, "priv/repo/migrations/.keep"))
-    end
-
-    test "CMakeLists.txt includes sqlite3_nif shared library target", %{tmp: tmp} do
+    test "CMakeLists.txt omits sqlite3_nif target", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
-      assert content =~ "add_library(sqlite3_nif SHARED"
-      assert content =~ "exqlite/c_src/sqlite3_nif.c"
-      assert content =~ "exqlite/c_src/sqlite3.c"
-    end
-
-    test "CMakeLists.txt sqlite3_nif links to DALA_DEPS_DIR derived from relative path", %{
-      tmp: tmp
-    } do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
-      assert content =~ "DALA_DEPS_DIR"
-      assert content =~ "CMAKE_CURRENT_SOURCE_DIR"
-      # No hardcoded /Users/ paths
-      refute content =~ "/Users/"
+      refute content =~ "sqlite3_nif"
+      refute content =~ "exqlite"
+      refute content =~ "DALA_DEPS_DIR"
     end
 
     # ── CMake PRIVATE keyword — ERTS atom table isolation ────────────────────────
     #
     # target_link_libraries without the PRIVATE keyword defaults to PUBLIC in
     # CMake 3.x, propagating --whole-archive libbeam.a transitively to every
-    # consumer of the main library — including sqlite3_nif. This gives
-    # libsqlite3_nif.so its own uninitialized copy of the ERTS atom table
-    # (duplicate T symbols), causing SIGSEGV on the first enif_make_atom call.
-    # PRIVATE confines --whole-archive to the main app library only.
+    # consumer of the main library. PRIVATE confines --whole-archive to the main
+    # app library only.
 
-    test "CMakeLists.txt target_link_libraries uses PRIVATE to prevent --whole-archive propagation to sqlite3_nif",
-         %{tmp: tmp} do
+    test "CMakeLists.txt target_link_libraries uses PRIVATE", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
       assert content =~ "target_link_libraries(testapp\n    PRIVATE"
     end
 
-    # ── DALA_BEAMS_DIR migration path — Ecto on flat -pa directories ──────────────
-    #
-    # Ecto.Migrator.run/3 uses :code.priv_dir(app) to find .exs files. That
-    # function requires an OTP lib structure (lib/APP-VERSION/ebin/); Dala apps
-    # deploy to a flat -pa dir so it returns {error, bad_name} and Ecto silently
-    # logs "Migrations already up" without creating any tables. The fix is to
-    # read DALA_BEAMS_DIR (set by dala_beam.c/dala_beam.m) and pass an explicit
-    # path to Ecto.Migrator.run/4 instead.
-
-    test "app.ex uses DALA_BEAMS_DIR env var to locate migrations on device", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/app.ex"))
-      assert content =~ "DALA_BEAMS_DIR"
-      assert content =~ "migrations"
-    end
-
-    test "app.ex migrations_dir/0 passes explicit path to Ecto.Migrator.run", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "lib/test_app/app.ex"))
-      # Uses run/4 with explicit path, not run/3 which calls :code.priv_dir internally
-      assert content =~ "Ecto.Migrator.run(repo, migrations_dir()"
-    end
-
-    test "build.sh copies exqlite NIF to BEAMS_DIR priv", %{tmp: tmp} do
+    test "build.sh copies cubdb and omits SQLite NIF steps", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "ios/build.sh"))
-      assert content =~ "exqlite"
-      assert content =~ "sqlite3_nif.so"
-      assert content =~ "BEAMS_DIR/priv"
+      assert content =~ "cubdb/ebin"
+      refute content =~ "exqlite"
+      refute content =~ "sqlite3_nif"
+      refute content =~ "ecto_sqlite3"
+      refute content =~ "priv/repo/migrations"
     end
 
-    test "build.sh copies priv/repo migrations", %{tmp: tmp} do
+    test ".gitignore excludes priv/data", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
-      content = File.read!(Path.join(dir, "ios/build.sh"))
-      assert content =~ "priv/repo/migrations"
+      assert File.read!(Path.join(dir, ".gitignore")) =~ "priv/data/"
     end
 
     # ── Keyboard dismissal fix ─────────────────────────────────────────────────
@@ -1298,84 +1177,82 @@ defmodule DalaNew.ProjectGeneratorTest do
     # ── Notes starter app ─────────────────────────────────────────────────────
 
     @tag :integration
-    test "mix.exs includes ecto_sqlite3", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      assert File.read!(Path.join(dir, "mix.exs")) =~ "ecto_sqlite3"
-    end
-
-    @tag :integration
-    test "generates lib/lv_test/repo.ex", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      content = File.read!(Path.join(dir, "lib/lv_test/repo.ex"))
-      assert content =~ "defmodule LvTest.Repo"
-      assert content =~ "Ecto.Adapters.SQLite3"
-      assert content =~ "DALA_DATA_DIR"
-    end
-
-    @tag :integration
-    test "generates lib/lv_test/note.ex schema", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      content = File.read!(Path.join(dir, "lib/lv_test/note.ex"))
-      assert content =~ "defmodule LvTest.Note"
-      assert content =~ ~s(schema "notes")
-    end
-
-    @tag :integration
-    test "generates lib/lv_test/notes.ex context", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      content = File.read!(Path.join(dir, "lib/lv_test/notes.ex"))
-      assert content =~ "defmodule LvTest.Notes"
-      assert content =~ "def list"
-      assert content =~ "def create"
-    end
-
-    @tag :integration
-    test "generates create_notes migration", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      migration = Path.join(dir, "priv/repo/migrations/20260424000000_create_notes.exs")
-      assert File.exists?(migration)
-      assert File.read!(migration) =~ "create table(:notes)"
-    end
-
-    @tag :integration
-    test "generates NotesListLive, NoteEditorLive, AboutLive", %{tmp: tmp} do
+    test "default liveview starter is multi-screen and includes ML demo route", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
       live = fn f -> Path.join(dir, "lib/lv_test_web/live/#{f}") end
-      assert File.exists?(live.("notes_list_live.ex"))
-      assert File.exists?(live.("note_editor_live.ex"))
+
+      assert File.exists?(live.("home_live.ex"))
       assert File.exists?(live.("about_live.ex"))
+      assert File.exists?(live.("ml_live.ex"))
+      refute File.exists?(live.("notes_list_live.ex"))
+      refute File.exists?(live.("note_editor_live.ex"))
+      refute File.exists?(Path.join(dir, "lib/lv_test/note.ex"))
+      refute File.exists?(Path.join(dir, "lib/lv_test/notes.ex"))
+      refute File.exists?(Path.join(dir, "lib/lv_test/db.ex"))
+
+      router = File.read!(Path.join(dir, "lib/lv_test_web/router.ex"))
+      assert router =~ ~s(live "/", HomeLive)
+      assert router =~ ~s(live "/about", AboutLive)
+      assert router =~ ~s(live "/ml", MlLive)
+
+      ml = File.read!(live.("ml_live.ex"))
+      assert ml =~ "Dala.ML.Burn"
+      assert ml =~ "smoke_test"
     end
 
     @tag :integration
-    test "router has notes routes", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      content = File.read!(Path.join(dir, "lib/lv_test_web/router.ex"))
-      assert content =~ ~s(live "/", NotesListLive)
-      assert content =~ ~s(live "/notes/:id", NoteEditorLive)
-      assert content =~ ~s(live "/about", AboutLive)
+    test "liveview --no-ml keeps multi-screen starter without ML route", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp, ml: false)
+      live = fn f -> Path.join(dir, "lib/lv_test_web/live/#{f}") end
+
+      assert File.exists?(live.("home_live.ex"))
+      assert File.exists?(live.("about_live.ex"))
+      refute File.exists?(live.("ml_live.ex"))
+
+      router = File.read!(Path.join(dir, "lib/lv_test_web/router.ex"))
+      assert router =~ ~s(live "/", HomeLive)
+      assert router =~ ~s(live "/about", AboutLive)
+      refute router =~ "MlLive"
+
+      dala_app = File.read!(Path.join(dir, "lib/lv_test/dala_app.ex"))
+      refute dala_app =~ "Dala.ML.setup()"
     end
 
     @tag :integration
-    test "application.ex has Repo in supervision tree", %{tmp: tmp} do
-      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
-      content = File.read!(Path.join(dir, "lib/lv_test/application.ex"))
-      assert content =~ "LvTest.Repo"
-      refute content =~ "Dala.App"
+    test "liveview --simple-app generates only Đà Lạt home page", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp, simple_app: true)
+      live = fn f -> Path.join(dir, "lib/lv_test_web/live/#{f}") end
+
+      assert File.exists?(live.("home_live.ex"))
+      refute File.exists?(live.("about_live.ex"))
+      refute File.exists?(live.("ml_live.ex"))
+      refute File.exists?(live.("notes_list_live.ex"))
+      refute File.exists?(Path.join(dir, "lib/lv_test/db.ex"))
+
+      home = File.read!(live.("home_live.ex"))
+      assert home =~ "Đà Lạt"
+
+      router = File.read!(Path.join(dir, "lib/lv_test_web/router.ex"))
+      assert router =~ ~s(live "/", HomeLive)
+      refute router =~ "AboutLive"
+      refute router =~ "MlLive"
+      refute router =~ "NotesListLive"
     end
 
     @tag :integration
-    test "config.exs has ecto_repos", %{tmp: tmp} do
+    test "config.exs has no ecto_repos", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
       content = File.read!(Path.join(dir, "config/config.exs"))
-      assert content =~ "ecto_repos: [LvTest.Repo]"
+      refute content =~ "ecto_repos"
+      refute content =~ "LvTest.Repo"
     end
 
     @tag :integration
-    test "dev.exs has Repo database config", %{tmp: tmp} do
+    test "dev.exs has no Repo database config", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
       content = File.read!(Path.join(dir, "config/dev.exs"))
-      assert content =~ "LvTest.Repo"
-      assert content =~ "database:"
+      refute content =~ "LvTest.Repo"
+      refute content =~ "database:"
     end
 
     @tag :integration
@@ -1401,19 +1278,30 @@ defmodule DalaNew.ProjectGeneratorTest do
              "config/test.exs still has Phoenix's default 4002"
 
       runtime = File.read!(Path.join(dir, "config/runtime.exs"))
-      assert runtime =~ "System.get_env(\"PORT\") || \"#{port}\""
 
-      refute runtime =~ "|| \"4000\"",
-             "config/runtime.exs PORT env-var fallback still 4000"
+      assert runtime =~ ~s|System.get_env("PORT", "#{port}")| or
+               runtime =~ "System.get_env(\"PORT\") || \"#{port}\""
+
+      refute runtime =~ ~s("4000"), "config/runtime.exs PORT env-var fallback still 4000"
     end
 
     @tag :integration
-    test "dala_app.ex starts ecto_sqlite3 and runs migrations", %{tmp: tmp} do
+    test "dala_app.ex starts the app without Ecto or migrations", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
       content = File.read!(Path.join(dir, "lib/lv_test/dala_app.ex"))
-      assert content =~ "ensure_all_started(:ecto_sqlite3)"
-      assert content =~ "Ecto.Migrator"
-      assert content =~ "DALA_BEAMS_DIR"
+      assert content =~ "ensure_all_started(:lv_test)"
+      refute content =~ "ecto_sqlite3"
+      refute content =~ "Ecto.Migrator"
+      refute content =~ "DALA_BEAMS_DIR"
+    end
+
+    @tag :integration
+    test "generated ios/build.sh omits SQLite NIF steps", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
+      content = File.read!(Path.join(dir, "ios/build.sh"))
+      refute content =~ "exqlite"
+      refute content =~ "sqlite3_nif"
+      refute content =~ "ecto_sqlite3"
     end
   end
 

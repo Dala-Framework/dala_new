@@ -248,4 +248,24 @@ defmodule Mix.Tasks.Dala.NewTest do
     output = run_task(["local_banner_app", "--no-install", "--local"])
     assert output =~ "local mode: using path: deps"
   end
+
+  test "--simple-app prints skeleton banner and generates a project" do
+    output = run_task(["simple_cli_app", "--no-install", "--simple-app"])
+
+    assert output =~ "--simple-app: generating minimal skeleton app"
+    assert File.exists?(Path.join("simple_cli_app", "lib/simple_cli_app/app.ex"))
+    assert File.exists?(Path.join("simple_cli_app", "lib/simple_cli_app/home_screen.ex"))
+  end
+
+  test "--no-ml prints banner and generates a project" do
+    output = run_task(["noml_cli_app", "--no-install", "--no-ml"])
+
+    assert output =~ "--no-ml: machine-learning starter disabled"
+    assert File.exists?(Path.join("noml_cli_app", "lib/noml_cli_app/app.ex"))
+  end
+
+  test "default generation does not print no-ml banner" do
+    output = run_task(["default_cli_app", "--no-install"])
+    refute output =~ "--no-ml: machine-learning starter disabled"
+  end
 end

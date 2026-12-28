@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0]
+
+### Added
+
+- `--simple-app` option for `mix dala.new` to generate a minimal skeleton app
+  (App + Home screen showing "Đà Lạt") with no extra demo screens, demo data
+  modules, or ML starter. Works for native and `--liveview` projects.
+- `--no-ml` option to disable the machine-learning starter for non-simple
+  projects (ML starter is enabled by default).
+- Default ML starter template: app startup calls `Dala.ML.setup()` and
+  generates an ML screen/page that demonstrates a Burn flow via public
+  `Dala.ML`/`Dala.ML.Burn` APIs with visible status/output.
+
+### Changed
+
+- **BREAKING:** Generated native and LiveView projects now use CubDB
+  (`~> 2.0`) for local persistence instead of Ecto + `ecto_sqlite3`/`exqlite`.
+  Starter apps no longer generate Ecto repos, schemas, migrations, or SQLite
+  NIF build steps; data lives under `<DALA_DATA_DIR>/cubdb` (or
+  `priv/data/cubdb` off-device). Existing SQLite `app.db` data is not
+  auto-migrated.
+- **BREAKING:** Default native starter template was replaced with a smaller
+  multi-screen starter (Home + Info, plus ML demo when enabled) instead of the
+  previous Text/List/Dice/WebView/Audio/Camera/Storage/DB/Round demo set.
+- Default LiveView starter template was replaced with a variant-aware
+  multi-screen starter (Home/About + ML demo page when enabled) instead of the
+  previous notes/CubDB demo app; `--simple-app` generates only a minimal home
+  page showing "Đà Lạt".
+
 ## [0.5.1]
 
 ### Fixed

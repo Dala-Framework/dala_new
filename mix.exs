@@ -5,7 +5,7 @@
 defmodule DalaNew.MixProject do
   use Mix.Project
 
-  @version "0.5.1"
+  @version "0.6.0"
 
   @description """
   Project generator for the Dala mobile framework.
@@ -51,7 +51,8 @@ defmodule DalaNew.MixProject do
       {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:mimic, "~> 2.0", only: [:test]}
+      {:mimic, "~> 2.0", only: [:test]},
+      {:cubdb, "~> 2.0", only: [:test]}
     ]
   end
 

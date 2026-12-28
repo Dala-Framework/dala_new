@@ -83,6 +83,8 @@ defmodule DalaNew.ProjectGenerator do
     {dala_dep, dala_dev_dep, dala_exs_dala_dir, dala_exs_elixir_lib} = resolve_deps(opts)
 
     ios_native_compile_link = DalaNew.IosBuildSteps.native_compile_and_link(display_name)
+    simple_app = Keyword.get(opts, :simple_app, false)
+    ml_enabled = resolve_ml_enabled(opts, simple_app)
 
     %{
       app_name: app_name,
@@ -100,7 +102,9 @@ defmodule DalaNew.ProjectGenerator do
       dala_exs_dala_dir: dala_exs_dala_dir,
       dala_exs_elixir_lib: dala_exs_elixir_lib,
       ios_native_compile_link: ios_native_compile_link,
-      liveview_port: liveview_port
+      liveview_port: liveview_port,
+      simple_app: simple_app,
+      ml_enabled: ml_enabled
     }
   end
 
@@ -217,6 +221,70 @@ defmodule DalaNew.ProjectGenerator do
   @doc "Static file names (relative to project root) that must be emitted executable."
   def executable_static, do: @executable_static
 
+  # ML is on by default for non-simple projects. --no-ml disables it.
+  # --simple-app always disables ML content.
+  defp resolve_ml_enabled(opts, true = _simple_app) do
+    _ = opts
+    false
+  end
+
+  defp resolve_ml_enabled(opts, false = _simple_app) do
+    Keyword.get(opts, :ml, true)
+  end
+
+  @doc """
+  Returns true when a template should be emitted for the selected variant.
+
+  - `--simple-app`: only the minimal native app skeleton is emitted.
+  - default: emits the multi-screen starter; ML files require ML enabled.
+  """
+  @spec template_variant_included?(String.t(), String.t(), keyword()) :: boolean()
+  def template_variant_included?(path, root, opts) do
+    rel = Path.relative_to(path, root)
+    simple_app = Keyword.get(opts, :simple_app, false)
+    ml_enabled = resolve_ml_enabled(opts, simple_app)
+
+    cond do
+      simple_app -> simple_app_template?(rel)
+      not ml_enabled and ml_template?(rel) -> false
+      true -> true
+    end
+  end
+
+  defp simple_app_template?(rel) do
+    rel in [
+      "mix.exs.eex",
+      ".gitignore.eex",
+      ".tool-versions.eex",
+      "config/config.exs.eex",
+      "dala.exs.eex",
+      "src/__app_name__.erl.eex",
+      "lib/__app_name__/app.ex.eex",
+      "lib/__app_name__/home_screen.ex.eex",
+      "ios/AppDelegate.m.eex",
+      "ios/Info.plist.eex",
+      "ios/beam_main.m.eex",
+      "ios/build.sh.eex",
+      "android/build.gradle.eex",
+      "android/gradle.properties.eex",
+      "android/local.properties.eex",
+      "android/settings.gradle.eex",
+      "android/app/build.gradle.eex",
+      "android/app/src/main/AndroidManifest.xml.eex",
+      "android/app/src/main/java/__java_path__/BeamForegroundService.kt.eex",
+      "android/app/src/main/java/__java_path__/DalaBridge.kt.eex",
+      "android/app/src/main/java/__java_path__/DalaNode.kt.eex",
+      "android/app/src/main/java/__java_path__/DalaScannerActivity.kt.eex",
+      "android/app/src/main/java/__java_path__/MainActivity.kt.eex",
+      "android/app/src/main/jni/CMakeLists.txt.eex",
+      "android/app/src/main/jni/beam_jni.c.eex"
+    ]
+  end
+
+  defp ml_template?(rel) do
+    String.ends_with?(rel, "ml_screen.ex.eex")
+  end
+
   # ── private ──────────────────────────────────────────────────────────────
 
   defp render_templates(assigns, project_dir, opts) do
@@ -226,6 +294,7 @@ defmodule DalaNew.ProjectGenerator do
     templates_root()
     |> find_templates()
     |> Enum.filter(&platform_included?(&1, templates_root(), no_ios, no_android))
+    |> Enum.filter(&template_variant_included?(&1, templates_root(), opts))
     |> Enum.each(fn template_path ->
       rel = Path.relative_to(template_path, templates_root())
       dest_rel = expand_path(rel, assigns)

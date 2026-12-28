@@ -57,7 +57,7 @@ defmodule DalaNew.LiveViewGeneratorTest do
     end
 
     test "blocks anything under priv/" do
-      assert owned?("priv/repo/migrations/foo.exs")
+      assert owned?("priv/static/foo.js")
       assert owned?("priv/static/x.txt")
     end
 
@@ -440,31 +440,6 @@ defmodule DalaNew.LiveViewGeneratorTest do
         assert {:error, msg} = LiveViewGenerator.generate("lv_nomix", tmp)
         assert msg =~ "mix.exs not found"
       end)
-    end
-
-    test "ecto_sqlite3 injection fails when mix.exs is missing", %{tmp: tmp} do
-      # mix.exs must exist for the first patch, then "disappear" for the
-      # ecto_sqlite3 step. Simulate by failing on the second existence check
-      # of the same path.
-      import Mimic
-
-      install_fast_fake_mix(tmp, "lv_vanish")
-      real_exists = fn path -> :filelib.is_regular(to_string(path)) end
-      {:ok, counter} = Agent.start_link(fn -> 0 end)
-
-      stub(File, :exists?, fn path ->
-        if String.contains?(to_string(path), "lv_vanish/mix.exs") do
-          n = Agent.get_and_update(counter, fn c -> {c + 1, c + 1} end)
-          # Checks 1 (patch_mix_exs) and 2 (patch_mix_exs_erlc) see it; the
-          # inject_ecto_sqlite3 check (3rd) doesn't.
-          n < 3 and real_exists.(path)
-        else
-          real_exists.(path)
-        end
-      end)
-
-      assert {:error, msg} = LiveViewGenerator.generate("lv_vanish", tmp)
-      assert msg =~ "cannot inject ecto_sqlite3"
     end
 
     test "erlc_paths patch fails when mix.exs is missing", %{tmp: tmp} do
