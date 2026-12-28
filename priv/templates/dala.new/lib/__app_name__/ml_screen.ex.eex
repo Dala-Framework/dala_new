@@ -13,39 +13,41 @@ defmodule <%= module_name %>.MlScreen do
     {:ok, socket}
   end
 
-  def render(assigns) do
-    Dala.Ui.Widgets.scroll([background: :background], [
-      Dala.Ui.Widgets.column([background: :background, padding: :space_lg], [
-        Dala.Ui.Widgets.text(text: "ML Burn Demo", text_size: :xl, text_color: :on_surface, padding: :space_sm),
-        Dala.Ui.Widgets.text(text: "Run a local Burn flow and inspect the result.", text_size: :sm, text_color: :primary, padding: 4),
-        Dala.Ui.Widgets.spacer(size: 16),
-        Dala.Ui.Widgets.text(text: "Status", text_size: :sm, text_color: :muted, padding: 4),
-        Dala.Ui.Widgets.text(text: assigns.ml_status, text_size: :md, text_color: :on_surface, padding: :space_sm),
-        Dala.Ui.Widgets.spacer(size: 8),
-        Dala.Ui.Widgets.text(text: "Output", text_size: :sm, text_color: :muted, padding: 4),
-        Dala.Ui.Widgets.text(text: assigns.ml_output, text_size: :sm, text_color: :muted, padding: :space_sm),
-        Dala.Ui.Widgets.spacer(size: 24),
-        Dala.Ui.Widgets.button(
-          text: "Run Burn Demo",
+  screen name: :ml do
+    scroll background: :background do
+      column background: :background, padding: :space_lg do
+        text "ML Burn Demo", text_size: :xl, text_color: :on_surface, padding: :space_sm
+        text "Run a local Burn flow and inspect the result.",
+          text_size: :sm,
+          text_color: :primary,
+          padding: 4
+
+        spacer size: 16
+        text "Status", text_size: :sm, text_color: :muted, padding: 4
+        text "@ml_status", text_size: :md, text_color: :on_surface, padding: :space_sm
+        spacer size: 8
+        text "Output", text_size: :sm, text_color: :muted, padding: 4
+        text "@ml_output", text_size: :sm, text_color: :muted, padding: :space_sm
+
+        spacer size: 24
+        button "Run Burn Demo",
           background: :primary,
           text_color: :on_primary,
           text_size: :md,
           padding: :space_md,
           fill_width: true,
           on_tap: :run_demo
-        ),
-        Dala.Ui.Widgets.spacer(size: 12),
-        Dala.Ui.Widgets.button(
-          text: "Back",
+
+        spacer size: 12
+        button "Back",
           background: :surface,
           text_color: :on_surface,
           text_size: :md,
           padding: :space_md,
           fill_width: true,
           on_tap: :go_back
-        )
-      ])
-    ])
+      end
+    end
   end
 
   def handle_event(:run_demo, _params, socket) do

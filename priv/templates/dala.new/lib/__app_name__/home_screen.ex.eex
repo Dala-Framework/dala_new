@@ -6,53 +6,50 @@ defmodule <%= module_name %>.HomeScreen do
     {:ok, socket}
   end
 
-  def render(_assigns) do
 <%= if simple_app do %>
-    Dala.Ui.Widgets.scroll([background: :background], [
-      Dala.Ui.Widgets.column([background: :background, padding: :space_lg], [
-        Dala.Ui.Widgets.text(text: "Đà Lạt", text_size: :xxl, text_color: :on_surface, padding: :space_md)
-      ])
-    ])
+  screen name: :home do
+    scroll background: :background do
+      column background: :background, padding: :space_lg do
+        text "Đà Lạt", text_size: :xxl, text_color: :on_surface, padding: :space_md
+      end
+    end
+  end
 <% else %>
-    Dala.Ui.Widgets.scroll([background: :background], [
-      Dala.Ui.Widgets.column([background: :background, padding: :space_lg], [
-        Dala.Ui.Widgets.text(text: "<%= display_name %>", text_size: :xxl, text_color: :on_surface, padding: :space_sm),
-        Dala.Ui.Widgets.text(text: "Your Dala starter app", text_size: :md, text_color: :primary, padding: 4),
-        Dala.Ui.Widgets.text(
-          text: "Explore the starter screens and replace them with your own UI.",
+  screen name: :home do
+    scroll background: :background do
+      column background: :background, padding: :space_lg do
+        text "<%= display_name %>", text_size: :xxl, text_color: :on_surface, padding: :space_sm
+        text "Your Dala starter app", text_size: :md, text_color: :primary, padding: 4
+        text "Explore the starter screens and replace them with your own UI.",
           text_size: :sm,
           text_color: :muted,
           padding: :space_sm
-        ),
-        Dala.Ui.Widgets.spacer(size: 24),
-        Dala.Ui.Widgets.text(text: "Get started", text_size: :sm, text_color: :muted, padding: 4),
-        Dala.Ui.Widgets.spacer(size: 8),
-        Dala.Ui.Widgets.button(
-          text: "About this app",
+
+        spacer size: 24
+        text "Get started", text_size: :sm, text_color: :muted, padding: 4
+        spacer size: 8
+        button "About this app",
           background: :primary,
           text_color: :on_primary,
           text_size: :md,
           padding: :space_md,
           fill_width: true,
           on_tap: :open_info
-        ),
 <%= if ml_enabled do %>
-        Dala.Ui.Widgets.spacer(size: 12),
-        Dala.Ui.Widgets.button(
-          text: "ML Burn Demo",
+        spacer size: 12
+        button "ML Burn Demo",
           background: :surface,
           text_color: :on_surface,
           text_size: :md,
           padding: :space_md,
           fill_width: true,
           on_tap: :open_ml
-        ),
 <% end %>
-        Dala.Ui.Widgets.spacer(size: 16)
-      ])
-    ])
-<% end %>
+        spacer size: 16
+      end
+    end
   end
+<% end %>
 <%= if !simple_app do %>
 
   def handle_event(:open_info, _params, socket) do
