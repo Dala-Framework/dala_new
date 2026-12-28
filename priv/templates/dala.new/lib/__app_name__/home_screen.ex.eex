@@ -16,13 +16,37 @@ defmodule <%= module_name %>.HomeScreen do
 <% else %>
     Dala.Ui.Widgets.scroll([background: :background], [
       Dala.Ui.Widgets.column([background: :background, padding: :space_lg], [
-        Dala.Ui.Widgets.text(text: "<%= display_name %>", text_size: :xl, text_color: :on_surface, padding: :space_sm),
-        Dala.Ui.Widgets.text(text: "Multi-screen Dala starter", text_size: :sm, text_color: :primary, padding: 4),
+        Dala.Ui.Widgets.text(text: "<%= display_name %>", text_size: :xxl, text_color: :on_surface, padding: :space_sm),
+        Dala.Ui.Widgets.text(text: "Your Dala starter app", text_size: :md, text_color: :primary, padding: 4),
+        Dala.Ui.Widgets.text(
+          text: "Explore the starter screens and replace them with your own UI.",
+          text_size: :sm,
+          text_color: :muted,
+          padding: :space_sm
+        ),
         Dala.Ui.Widgets.spacer(size: 24),
-        Dala.Ui.Widgets.button(text: "About", background: :primary, text_color: :on_primary, text_size: :lg, padding: :space_md, fill_width: true, on_tap: :open_info),
+        Dala.Ui.Widgets.text(text: "Get started", text_size: :sm, text_color: :muted, padding: 4),
+        Dala.Ui.Widgets.spacer(size: 8),
+        Dala.Ui.Widgets.button(
+          text: "About this app",
+          background: :primary,
+          text_color: :on_primary,
+          text_size: :md,
+          padding: :space_md,
+          fill_width: true,
+          on_tap: :open_info
+        ),
 <%= if ml_enabled do %>
         Dala.Ui.Widgets.spacer(size: 12),
-        Dala.Ui.Widgets.button(text: "ML Burn Demo", background: :primary, text_color: :on_primary, text_size: :lg, padding: :space_md, fill_width: true, on_tap: :open_ml),
+        Dala.Ui.Widgets.button(
+          text: "ML Burn Demo",
+          background: :surface,
+          text_color: :on_surface,
+          text_size: :md,
+          padding: :space_md,
+          fill_width: true,
+          on_tap: :open_ml
+        ),
 <% end %>
         Dala.Ui.Widgets.spacer(size: 16)
       ])

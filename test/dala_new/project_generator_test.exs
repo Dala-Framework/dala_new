@@ -76,8 +76,8 @@ defmodule DalaNew.ProjectGeneratorTest do
 
     test "exposes the target dala and dala_dev versions" do
       a = ProjectGenerator.assigns("my_app")
-      assert a.dala_version == "0.12.1"
-      assert a.dala_dev_version == "0.5.0"
+      assert a.dala_version == "0.13.0"
+      assert a.dala_dev_version == "0.6.0"
     end
 
     test "defaults to ml enabled and not simple_app" do
@@ -213,17 +213,17 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "defmodule TestApp.MixProject"
     end
 
-    test "mix.exs pins dala 0.12.1 and dala_dev 0.5.0", %{tmp: tmp} do
+    test "mix.exs pins dala 0.13.0 and dala_dev 0.6.0", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "mix.exs"))
-      assert content =~ ~r/\{:dala,\s+"~> 0\.12\.1"\}/
-      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.5\.0", only: :dev, runtime: false\}/
+      assert content =~ ~r/\{:dala,\s+"~> 0\.13\.0"\}/
+      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.6\.0", only: :dev, runtime: false\}/
     end
 
-    test ".tool-versions pins dala 0.12.1", %{tmp: tmp} do
+    test ".tool-versions pins dala 0.13.0", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, ".tool-versions"))
-      assert content =~ "dala 0.12.1"
+      assert content =~ "dala 0.13.0"
       refute content =~ "dala 0.7.2"
     end
 
@@ -626,7 +626,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "otp_src"
     end
 
-    test "dala.exs parses for dala_dev 0.5.0 and documents optional elixir_lib", %{tmp: tmp} do
+    test "dala.exs parses for dala_dev 0.6.0 and documents optional elixir_lib", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       path = Path.join(dir, "dala.exs")
       config = Config.Reader.read!(path)
@@ -776,11 +776,14 @@ defmodule DalaNew.ProjectGeneratorTest do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
 
-      assert content =~ "Multi-screen Dala starter"
+      assert content =~ "Your Dala starter app"
+      assert content =~ "Get started"
+      assert content =~ "About this app"
       assert content =~ "open_info"
       assert content =~ "open_ml"
       assert content =~ "TestApp.InfoScreen"
       assert content =~ "TestApp.MlScreen"
+      refute content =~ "Multi-screen Dala starter"
     end
 
     test "ml screen demonstrates a Burn flow via public Dala.ML APIs", %{tmp: tmp} do
@@ -1404,8 +1407,8 @@ defmodule DalaNew.ProjectGeneratorTest do
         content = File.read!(Path.join(dir, "mix.exs"))
         assert content =~ "path:"
         assert content =~ fake_dala
-        refute content =~ ~s("~> 0.12.1")
-        refute content =~ ~s("~> 0.5.0")
+        refute content =~ ~s("~> 0.13.0")
+        refute content =~ ~s("~> 0.6.0")
       after
         if prev, do: System.put_env("DALA_DIR", prev), else: System.delete_env("DALA_DIR")
       end

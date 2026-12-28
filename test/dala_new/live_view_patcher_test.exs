@@ -357,7 +357,7 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert build_sh() =~ "xor_bytes(A, B) -> xor_bytes(A, B, [])."
     end
 
-    test "creates pure-Erlang ssl shim aligned with dala_dev 0.5.0" do
+    test "creates pure-Erlang ssl shim aligned with dala_dev 0.6.0" do
       content = build_sh()
       assert content =~ "Creating ssl shim"
       assert content =~ "ssl_not_supported"
@@ -493,7 +493,7 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert content =~ "import Config"
     end
 
-    test "generated config parses with dala_dev 0.5.0 keys and updated guidance" do
+    test "generated config parses with dala_dev 0.6.0 keys and updated guidance" do
       content = LiveViewPatcher.dala_exs_content(~s("/p/dala"), ~s("/p/elixir"), 4242)
 
       path =

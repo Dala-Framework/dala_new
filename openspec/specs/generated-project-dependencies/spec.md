@@ -11,15 +11,15 @@ frameworks (dala 0.12.0 and dala_dev 0.5.0).
 ### Requirement: Generated projects pin current dala and dala_dev releases
 
 When generating a project in default Hex mode, the generated `mix.exs` SHALL
-declare `{:dala, "~> 0.12.0"}` and
-`{:dala_dev, "~> 0.5.0", only: :dev, runtime: false}`. In `--local` mode the
+declare `{:dala, "~> 0.13.0"}` and
+`{:dala_dev, "~> 0.6.0", only: :dev, runtime: false}`. In `--local` mode the
 generated `mix.exs` SHALL instead use `path:` deps pointing at local dala and
 dala_dev checkouts and SHALL NOT emit Hex version constraints for them.
 
-#### Scenario: Default generation pins dala 0.12 and dala_dev 0.5
+#### Scenario: Default generation pins dala 0.13 and dala_dev 0.6
 
 - **WHEN** `mix dala.new my_app` generates a project without `--local`
-- **THEN** its `mix.exs` contains `{:dala, "~> 0.12.0"}` and `{:dala_dev, "~> 0.5.0", only: :dev, runtime: false}`
+- **THEN** its `mix.exs` contains `{:dala, "~> 0.13.0"}` and `{:dala_dev, "~> 0.6.0", only: :dev, runtime: false}`
 
 #### Scenario: Local generation uses path dependencies
 
@@ -29,39 +29,39 @@ dala_dev checkouts and SHALL NOT emit Hex version constraints for them.
 #### Scenario: LiveView generation uses the same dependency pins
 
 - **WHEN** `mix dala.new my_app --liveview` generates a project
-- **THEN** the injected `dala` and `dala_dev` deps in the Phoenix `mix.exs` use the same 0.12.0 / 0.5.0 constraints (or path deps for `--local`)
+- **THEN** the injected `dala` and `dala_dev` deps in the Phoenix `mix.exs` use the same 0.13.0 / 0.6.0 constraints (or path deps for `--local`)
 
-### Requirement: Toolchain metadata and config match dala_dev 0.5.0
+### Requirement: Toolchain metadata and config match dala_dev 0.6.0
 
-Generated `.tool-versions` SHALL reference dala 0.12.0. Generated `dala.exs`
-SHALL be valid input for dala_dev 0.5.0 configuration resolution: it contains
+Generated `.tool-versions` SHALL reference dala 0.13.0. Generated `dala.exs`
+SHALL be valid input for dala_dev 0.6.0 configuration resolution: it contains
 `dala_dir`, contains `elixir_lib` as an optional value that dala_dev can
 auto-detect when absent or stale, and does not require keys removed from
-dala_dev 0.5.0.
+dala_dev 0.6.0.
 
-#### Scenario: Generated tool versions pin dala 0.12.0
+#### Scenario: Generated tool versions pin dala 0.13.0
 
 - **WHEN** a project is generated in default mode
-- **THEN** its `.tool-versions` includes `dala 0.12.0`
+- **THEN** its `.tool-versions` includes `dala 0.13.0`
 
-#### Scenario: Generated dala.exs is readable by dala_dev 0.5.0
+#### Scenario: Generated dala.exs is readable by dala_dev 0.6.0
 
-- **WHEN** a generated project's `dala.exs` is loaded by dala_dev 0.5.0 tooling
+- **WHEN** a generated project's `dala.exs` is loaded by dala_dev 0.6.0 tooling
 - **THEN** `dala_dir` resolves and `elixir_lib` is accepted as configured, while an omitted or stale `elixir_lib` falls back to auto-detection without an error
 
 ### Requirement: Generator documentation describes current versions
 
 Generator help output, README guidance, and CHANGELOG SHALL describe generated
-projects as targeting dala 0.12.0 and dala_dev 0.5.0. First-deploy guidance
-SHALL state that protocol v4 requires rebuilding the native runtime together
-with the BEAM files (`mix dala.deploy --native`).
+projects as targeting dala 0.13.0 and dala_dev 0.6.0. First-deploy guidance
+SHALL continue to state that protocol v4 requires rebuilding the native
+runtime together with the BEAM files (`mix dala.deploy --native`).
 
 #### Scenario: Help and README reflect current targets
 
 - **WHEN** a user reads `mix dala.new --help` or the README next-steps section
-- **THEN** no guidance pins generated projects to dala/dala_dev 0.8.0 and the native rebuild requirement after the protocol v4 upgrade is documented
+- **THEN** guidance pins generated projects to dala 0.13.0 / dala_dev 0.6.0 and the native rebuild requirement after the protocol v4 upgrade is documented
 
 #### Scenario: Changelog records the compatibility update
 
 - **WHEN** the change is released
-- **THEN** `CHANGELOG.md` contains an entry summarizing the dala 0.12.0 / dala_dev 0.5.0 template and version updates
+- **THEN** `CHANGELOG.md` contains an entry summarizing the dala 0.13.0 / dala_dev 0.6.0 template and version updates

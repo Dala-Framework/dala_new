@@ -10,8 +10,10 @@ defmodule <%= module_name %>.InfoScreen do
     Dala.Ui.Widgets.scroll([background: :background], [
       Dala.Ui.Widgets.column([background: :background, padding: :space_lg], [
         Dala.Ui.Widgets.text(text: "About", text_size: :xl, text_color: :on_surface, padding: :space_sm),
+        Dala.Ui.Widgets.text(text: "Starter template info", text_size: :sm, text_color: :primary, padding: 4),
+        Dala.Ui.Widgets.spacer(size: 12),
         Dala.Ui.Widgets.text(
-          text: "This is a multi-screen Dala starter app.",
+          text: "This is a multi-screen Dala starter app. Use it as a starting point for your own screens, navigation, and native features.",
           text_size: :md,
           text_color: :on_surface,
           padding: :space_sm
