@@ -9,7 +9,12 @@ defmodule <%= module_name %>.App do
     screens([<%= module_name %>.HomeScreen])
     stack(:main, root: <%= module_name %>.HomeScreen)
 <% else %>
-    screens([<%= module_name %>.HomeScreen, <%= module_name %>.InfoScreen<%= if ml_enabled, do: ", #{module_name}.MlScreen", else: "" %>])
+    screens([
+      <%= module_name %>.HomeScreen,
+      <%= module_name %>.ComponentsScreen,
+      <%= module_name %>.ProfileScreen<%= if ml_enabled, do: ",\n      #{module_name}.MlScreen", else: "" %>
+    ])
+
     stack(:main, root: <%= module_name %>.HomeScreen)
 <% end %>
   end

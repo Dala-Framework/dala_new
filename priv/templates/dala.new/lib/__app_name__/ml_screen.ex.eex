@@ -2,6 +2,8 @@ defmodule <%= module_name %>.MlScreen do
   @moduledoc "Machine learning Burn demo screen for <%= display_name %>."
   use Dala.Screen
 
+  alias Dala.Ui.Widgets
+
   def mount(_params, _session, socket) do
     {status, output} = run_burn_demo()
 
@@ -13,41 +15,56 @@ defmodule <%= module_name %>.MlScreen do
     {:ok, socket}
   end
 
-  screen name: :ml do
-    scroll background: :background do
-      column background: :background, padding: :space_lg do
-        text "ML Burn Demo", text_size: :xl, text_color: :on_surface, padding: :space_sm
-        text "Run a local Burn flow and inspect the result.",
-          text_size: :sm,
-          text_color: :primary,
-          padding: 4
+  def render(assigns) do
+    status = assigns[:ml_status] || "Unknown"
+    output = assigns[:ml_output] || ""
 
-        spacer size: 16
-        text "Status", text_size: :sm, text_color: :muted, padding: 4
-        text "@ml_status", text_size: :md, text_color: :on_surface, padding: :space_sm
-        spacer size: 8
-        text "Output", text_size: :sm, text_color: :muted, padding: 4
-        text "@ml_output", text_size: :sm, text_color: :muted, padding: :space_sm
+    Widgets.scroll([background: :background], [
+      Widgets.column([background: :background, padding: :space_lg, gap: :space_md], [
+        Widgets.row([justify_content: :space_between, align_items: :center, fill_width: true], [
+          Widgets.column([gap: :space_xs], [
+            Widgets.text(text: "ML Burn Demo", text_size: :xl, font_weight: "bold", text_color: :on_surface),
+            Widgets.text(text: "Run a local Burn flow and inspect the result.", text_size: :sm, text_color: :muted)
+          ]),
+          Widgets.icon_button(icon: "xmark", on_tap: :go_back)
+        ]),
 
-        spacer size: 24
-        button "Run Burn Demo",
+        Widgets.card([background: :surface, padding: :space_lg, corner_radius: 20, fill_width: true], [
+          Widgets.column([gap: :space_sm], [
+            Widgets.row([gap: :space_sm, align_items: :center], [
+              Widgets.icon(name: "bolt.circle", text_size: 20, text_color: :primary),
+              Widgets.text(text: "Runtime status", text_size: :md, font_weight: "semibold", text_color: :on_surface)
+            ]),
+            Widgets.text(text: status, text_size: :lg, text_color: :on_surface),
+            Widgets.text(text: output, text_size: :sm, text_color: :muted)
+          ])
+        ]),
+
+        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
+          Widgets.column([gap: :space_xs], [
+            Widgets.text(text: "What this shows", text_size: :md, font_weight: "semibold", text_color: :on_surface),
+            Widgets.text(text: "This starter uses Dala's public ML Burn API to check availability and run a smoke test locally.", text_size: :sm, text_color: :muted)
+          ])
+        ]),
+
+        Widgets.button(
+          text: "Run Burn Demo",
           background: :primary,
           text_color: :on_primary,
-          text_size: :md,
-          padding: :space_md,
           fill_width: true,
+          padding: :space_md,
           on_tap: :run_demo
-
-        spacer size: 12
-        button "Back",
+        ),
+        Widgets.button(
+          text: "Back",
           background: :surface,
           text_color: :on_surface,
-          text_size: :md,
-          padding: :space_md,
           fill_width: true,
+          padding: :space_md,
           on_tap: :go_back
-      end
-    end
+        )
+      ])
+    ])
   end
 
   def handle_event(:run_demo, _params, socket) do
@@ -62,7 +79,7 @@ defmodule <%= module_name %>.MlScreen do
   end
 
   def handle_event(:go_back, _params, socket) do
-    {:noreply, Dala.Socket.pop(socket)}
+    {:noreply, Dala.Socket.pop_screen(socket)}
   end
 
   defp run_burn_demo do

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0]
+
+### Changed
+
+- **BREAKING:** Default native `mix dala.new` starter now generates a richer multi-screen showcase (`HomeScreen`, `ComponentsScreen`, `ProfileScreen`, and `MlScreen` when ML is enabled) with modern layouts and working `push_screen`/`pop_screen` navigation; the old `InfoScreen` starter screen is no longer generated.
+- Native simple-app (`--simple-app`) template now renders a polished, decorative single-screen Home that prominently shows `Đà Lạt` while preserving minimal single-screen/no-demo/no-ML invariants.
+- Restyled the generated ML demo screen to match the new starter design while keeping the public `Dala.ML`/`Dala.ML.Burn` demo flow.
+- Updated generator tests to cover the new native screen set, navigation wiring, and template variant expectations.
+
 ## [0.7.1]
 
 ### Changed

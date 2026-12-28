@@ -1,0 +1,101 @@
+defmodule <%= module_name %>.ProfileScreen do
+  @moduledoc "Profile and settings screen for <%= display_name %>."
+  use Dala.Screen
+
+  alias Dala.Ui.Widgets
+
+  def mount(_params, _session, socket) do
+    socket =
+      socket
+      |> Dala.Socket.assign(:email_alerts, true)
+      |> Dala.Socket.assign(:push_alerts, false)
+      |> Dala.Socket.assign(:public_profile, true)
+
+    {:ok, socket}
+  end
+
+  def render(assigns) do
+    Widgets.scroll([background: :background], [
+      Widgets.column([background: :background, padding: :space_lg, gap: :space_md], [
+        Widgets.row([justify_content: :space_between, align_items: :center, fill_width: true], [
+          Widgets.text(text: "Profile", text_size: :xl, font_weight: "bold", text_color: :on_surface),
+          Widgets.icon_button(icon: "xmark", on_tap: :go_back)
+        ]),
+
+        Widgets.card([background: :surface, padding: :space_lg, corner_radius: 20, fill_width: true], [
+          Widgets.row([gap: :space_md, align_items: :center], [
+            Widgets.avatar(fallback: "<%= display_name |> String.first() %>", size: 56, background: :primary, text_color: :on_primary),
+            Widgets.column([gap: 4], [
+              Widgets.text(text: "<%= display_name %> User", text_size: :lg, font_weight: "semibold", text_color: :on_surface),
+              Widgets.text(text: "user@example.com", text_size: :sm, text_color: :muted),
+              Widgets.row([gap: :space_xs, align_items: :center], [
+                Widgets.icon(name: "checkmark.seal.fill", text_size: 14, text_color: :primary),
+                Widgets.text(text: "Starter member", text_size: :xs, text_color: :primary)
+              ])
+            ])
+          ])
+        ]),
+
+        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
+          Widgets.column([gap: :space_sm], [
+            Widgets.text(text: "Settings", text_size: :md, font_weight: "semibold", text_color: :on_surface),
+            setting_row("Email alerts", "Get important account updates", :email_alerts, assigns[:email_alerts]),
+            Widgets.divider(color: :background),
+            setting_row("Push alerts", "Receive reminders on your device", :push_alerts, assigns[:push_alerts]),
+            Widgets.divider(color: :background),
+            setting_row("Public profile", "Show your profile in shared spaces", :public_profile, assigns[:public_profile])
+          ])
+        ]),
+
+        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
+          Widgets.column([gap: :space_sm], [
+            Widgets.text(text: "Account", text_size: :md, font_weight: "semibold", text_color: :on_surface),
+            info_row("person", "Role", "Designer"),
+            info_row("location", "Location", "Đà Lạt, Vietnam"),
+            info_row("calendar", "Member since", "2026")
+          ])
+        ]),
+
+        Widgets.button(
+          text: "Back",
+          background: :surface,
+          text_color: :on_surface,
+          fill_width: true,
+          padding: :space_md,
+          on_tap: :go_back
+        )
+      ])
+    ])
+  end
+
+  defp setting_row(title, subtitle, key, value) do
+    Widgets.row([justify_content: :space_between, align_items: :center, fill_width: true], [
+      Widgets.column([gap: 2, fill_width: true], [
+        Widgets.text(text: title, text_size: :md, text_color: :on_surface),
+        Widgets.text(text: subtitle, text_size: :sm, text_color: :muted)
+      ]),
+      Widgets.switch(value: value || false, on_toggle: key)
+    ])
+  end
+
+  defp info_row(icon_name, label, value) do
+    Widgets.row([gap: :space_sm, align_items: :center, fill_width: true], [
+      Widgets.icon(name: icon_name, text_size: 18, text_color: :primary),
+      Widgets.text(text: label, text_size: :sm, text_color: :muted),
+      Widgets.spacer(),
+      Widgets.text(text: value, text_size: :sm, font_weight: "semibold", text_color: :on_surface)
+    ])
+  end
+
+  def handle_event(:go_back, _params, socket), do: {:noreply, Dala.Socket.pop_screen(socket)}
+  def handle_event(:email_alerts, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :email_alerts, truthy?(value))}
+  def handle_event(:email_alerts, value, socket), do: {:noreply, Dala.Socket.assign(socket, :email_alerts, truthy?(value))}
+  def handle_event(:push_alerts, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :push_alerts, truthy?(value))}
+  def handle_event(:push_alerts, value, socket), do: {:noreply, Dala.Socket.assign(socket, :push_alerts, truthy?(value))}
+  def handle_event(:public_profile, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :public_profile, truthy?(value))}
+  def handle_event(:public_profile, value, socket), do: {:noreply, Dala.Socket.assign(socket, :public_profile, truthy?(value))}
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp truthy?(value) when value in [true, "true", 1, "1"], do: true
+  defp truthy?(_), do: false
+end

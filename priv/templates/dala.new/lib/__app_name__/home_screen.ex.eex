@@ -2,58 +2,125 @@ defmodule <%= module_name %>.HomeScreen do
   @moduledoc "Home screen for <%= display_name %>."
   use Dala.Screen
 
+  alias Dala.Ui.Widgets
+
   def mount(_params, _session, socket) do
     {:ok, socket}
   end
 
+  def render(_assigns) do
 <%= if simple_app do %>
-  screen name: :home do
-    scroll background: :background do
-      column background: :background, padding: :space_lg do
-        text "Đà Lạt", text_size: :xxl, text_color: :on_surface, padding: :space_md
-      end
-    end
-  end
+    Widgets.scroll([background: :background], [
+      Widgets.column([background: :background, padding: :space_lg, gap: :space_md], [
+        Widgets.spacer(size: 24),
+        Widgets.row([gap: :space_sm, align_items: :center], [
+          Widgets.icon(name: "sparkles", text_size: 28, text_color: :primary),
+          Widgets.box([background: :surface, padding: :space_xs, corner_radius: 999], [
+            Widgets.text(text: "Dala starter", text_size: :xs, text_color: :primary)
+          ])
+        ]),
+        Widgets.text(
+          text: "Đà Lạt",
+          text_size: :xxl,
+          font_weight: "bold",
+          text_color: :on_surface
+        ),
+        Widgets.text(
+          text: "A calm, modern starting point for your next native app.",
+          text_size: :md,
+          text_color: :muted
+        ),
+        Widgets.divider(color: :surface),
+        Widgets.card([background: :surface, padding: :space_lg, corner_radius: 20, fill_width: true], [
+          Widgets.column([gap: :space_sm], [
+            Widgets.text(text: "Designed to feel light", text_size: :lg, font_weight: "semibold", text_color: :on_surface),
+            Widgets.text(
+              text: "Keep this screen simple, or grow it into something uniquely yours.",
+              text_size: :sm,
+              text_color: :muted
+            )
+          ])
+        ]),
+        Widgets.row([gap: :space_md, fill_width: true], [
+          Widgets.card([background: :surface, padding: :space_md, corner_radius: 16, fill_width: true], [
+            Widgets.column([gap: :space_xs], [
+              Widgets.icon(name: "leaf", text_size: 20, text_color: :primary),
+              Widgets.text(text: "Fresh", text_size: :sm, font_weight: "semibold", text_color: :on_surface),
+              Widgets.text(text: "Clean layout", text_size: :xs, text_color: :muted)
+            ])
+          ]),
+          Widgets.card([background: :surface, padding: :space_md, corner_radius: 16, fill_width: true], [
+            Widgets.column([gap: :space_xs], [
+              Widgets.icon(name: "moon.stars", text_size: 20, text_color: :primary),
+              Widgets.text(text: "Calm", text_size: :sm, font_weight: "semibold", text_color: :on_surface),
+              Widgets.text(text: "Modern spacing", text_size: :xs, text_color: :muted)
+            ])
+          ])
+        ])
+      ])
+    ])
 <% else %>
-  screen name: :home do
-    scroll background: :background do
-      column background: :background, padding: :space_lg do
-        text "<%= display_name %>", text_size: :xxl, text_color: :on_surface, padding: :space_sm
-        text "Your Dala starter app", text_size: :md, text_color: :primary, padding: 4
-        text "Explore the starter screens and replace them with your own UI.",
+    Widgets.scroll([background: :background], [
+      Widgets.column([background: :background, padding: :space_lg, gap: :space_md], [
+        Widgets.row([justify_content: :space_between, align_items: :center, fill_width: true], [
+          Widgets.column([gap: :space_xs], [
+            Widgets.text(text: "<%= display_name %>", text_size: :xxl, font_weight: "bold", text_color: :on_surface),
+            Widgets.text(text: "Your modern Dala starter", text_size: :md, text_color: :primary)
+          ]),
+          Widgets.avatar(fallback: "<%= display_name |> String.first() %>", size: 44, background: :primary, text_color: :on_primary)
+        ]),
+        Widgets.text(
+          text: "Explore ready-made screens, real UI patterns, and navigation you can build on.",
           text_size: :sm,
-          text_color: :muted,
-          padding: :space_sm
-
-        spacer size: 24
-        text "Get started", text_size: :sm, text_color: :muted, padding: 4
-        spacer size: 8
-        button "About this app",
-          background: :primary,
-          text_color: :on_primary,
-          text_size: :md,
-          padding: :space_md,
-          fill_width: true,
-          on_tap: :open_info
-<%= if ml_enabled do %>
-        spacer size: 12
-        button "ML Burn Demo",
-          background: :surface,
-          text_color: :on_surface,
-          text_size: :md,
-          padding: :space_md,
-          fill_width: true,
-          on_tap: :open_ml
+          text_color: :muted
+        ),
+        Widgets.card([background: :surface, padding: :space_lg, corner_radius: 20, fill_width: true], [
+          Widgets.column([gap: :space_sm], [
+            Widgets.row([gap: :space_sm, align_items: :center], [
+              Widgets.icon(name: "sparkles", text_size: 18, text_color: :primary),
+              Widgets.text(text: "Starter showcase", text_size: :lg, font_weight: "semibold", text_color: :on_surface)
+            ]),
+            Widgets.text(
+              text: "A small app with practical screens, reusable components, and working navigation.",
+              text_size: :sm,
+              text_color: :muted
+            ),
+            Widgets.progress_bar(progress: 0.72, color: :primary)
+          ])
+        ]),
+        Widgets.text(text: "Explore screens", text_size: :sm, font_weight: "semibold", text_color: :muted),
+        nav_card("Components", "Forms, controls, and UI building blocks", "square.grid.2x2", :open_components),
+        nav_card("Profile", "A realistic settings-style profile screen", "person.crop.circle", :open_profile)<%= if ml_enabled do %>,
+        nav_card("ML Demo", "Run a local Burn flow and inspect output", "bolt.circle", :open_ml)<% end %>
+      ])
+    ])
 <% end %>
-        spacer size: 16
-      end
-    end
   end
-<% end %>
 <%= if !simple_app do %>
 
-  def handle_event(:open_info, _params, socket) do
-    {:noreply, Dala.Socket.push_screen(socket, <%= module_name %>.InfoScreen)}
+  defp nav_card(title, subtitle, icon_name, event) do
+    Widgets.pressable([on_press: event], [
+      Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
+        Widgets.row([gap: :space_md, align_items: :center, fill_width: true], [
+          Widgets.box([background: :background, padding: :space_sm, corner_radius: 12], [
+            Widgets.icon(name: icon_name, text_size: 20, text_color: :primary)
+          ]),
+          Widgets.column([gap: 2, fill_width: true], [
+            Widgets.text(text: title, text_size: :md, font_weight: "semibold", text_color: :on_surface),
+            Widgets.text(text: subtitle, text_size: :sm, text_color: :muted)
+          ]),
+          Widgets.icon(name: "chevron.right", text_size: 16, text_color: :muted)
+        ])
+      ])
+    ])
+  end
+
+  def handle_event(:open_components, _params, socket) do
+    {:noreply, Dala.Socket.push_screen(socket, <%= module_name %>.ComponentsScreen)}
+  end
+
+  def handle_event(:open_profile, _params, socket) do
+    {:noreply, Dala.Socket.push_screen(socket, <%= module_name %>.ProfileScreen)}
   end
 <% end %>
 <%= if !simple_app and ml_enabled do %>

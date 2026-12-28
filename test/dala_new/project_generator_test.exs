@@ -513,6 +513,8 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "android/jni/rust/Cargo.toml"
       assert content =~ "beam_jni.c"
       assert content =~ "target_link_libraries(testapp\n    PRIVATE"
+      # deterministic target dir so Hex dep (no workspace root) builds to the linked path
+      assert content =~ "CARGO_TARGET_DIR=${DALA_DIR}/target"
     end
 
     test "assigns jni_package escapes underscores correctly" do
@@ -753,10 +755,12 @@ defmodule DalaNew.ProjectGeneratorTest do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
       assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
-      assert File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/components_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/profile_screen.ex"))
       assert File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
 
-      for legacy <- ~w(audio_screen camera_screen dice_screen list_screen storage_screen text_screen webview_screen db round rounds) do
+      for legacy <- ~w(audio_screen camera_screen dice_screen list_screen storage_screen text_screen webview_screen db round rounds info_screen) do
         refute File.exists?(Path.join(dir, "lib/test_app/#{legacy}.ex")), "legacy #{legacy}.ex should not be generated"
       end
     end
@@ -766,24 +770,28 @@ defmodule DalaNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "lib/test_app/app.ex"))
 
       assert content =~ "TestApp.HomeScreen"
-      assert content =~ "TestApp.InfoScreen"
+      assert content =~ "TestApp.ComponentsScreen"
+      assert content =~ "TestApp.ProfileScreen"
       assert content =~ "TestApp.MlScreen"
       assert content =~ "Dala.ML.setup()"
+      refute content =~ "TestApp.InfoScreen"
       refute content =~ "TestApp.DB.start_link()"
     end
 
-    test "default home screen navigates to info and ml screens", %{tmp: tmp} do
+    test "default home screen navigates to starter screens", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
 
-      assert content =~ "Your Dala starter app"
-      assert content =~ "Get started"
-      assert content =~ "About this app"
-      assert content =~ "open_info"
+      assert content =~ "Your modern Dala starter"
+      assert content =~ "Explore screens"
+      assert content =~ "open_components"
+      assert content =~ "open_profile"
       assert content =~ "open_ml"
-      assert content =~ "TestApp.InfoScreen"
-      assert content =~ "TestApp.MlScreen"
-      refute content =~ "Multi-screen Dala starter"
+      assert content =~ "Dala.Socket.push_screen(socket, TestApp.ComponentsScreen)"
+      assert content =~ "Dala.Socket.push_screen(socket, TestApp.ProfileScreen)"
+      assert content =~ "Dala.Socket.push_screen(socket, TestApp.MlScreen)"
+      refute content =~ "open_info"
+      refute content =~ "InfoScreen"
     end
 
     test "ml screen demonstrates a Burn flow via public Dala.ML APIs", %{tmp: tmp} do
@@ -798,11 +806,30 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "Dala.ML.Burn.configure!("
     end
 
+    test "components and profile screens provide back navigation and real use-case UI", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+
+      components = File.read!(Path.join(dir, "lib/test_app/components_screen.ex"))
+      profile = File.read!(Path.join(dir, "lib/test_app/profile_screen.ex"))
+
+      assert components =~ "defmodule TestApp.ComponentsScreen"
+      assert components =~ "Dala.Socket.pop_screen(socket)"
+      assert components =~ "search_bar"
+      assert components =~ "text_field"
+      assert components =~ "switch"
+
+      assert profile =~ "defmodule TestApp.ProfileScreen"
+      assert profile =~ "Dala.Socket.pop_screen(socket)"
+      assert profile =~ "avatar"
+      assert profile =~ "switch"
+    end
+
     test "--no-ml keeps multi-screen starter without ML screen or setup", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp, ml: false)
 
       assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
-      assert File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/components_screen.ex"))
+      assert File.exists?(Path.join(dir, "lib/test_app/profile_screen.ex"))
       refute File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
 
       app = File.read!(Path.join(dir, "lib/test_app/app.ex"))
@@ -810,7 +837,12 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute app =~ "MlScreen"
       refute app =~ "Dala.ML.setup()"
       refute home =~ "open_ml"
-      assert home =~ "open_info"
+      refute home =~ "MlScreen"
+      assert app =~ "ComponentsScreen"
+      assert app =~ "ProfileScreen"
+      assert home =~ "open_components"
+      assert home =~ "open_profile"
+      refute home =~ "open_info"
     end
 
     test "--simple-app generates only minimal app and home screen with Đà Lạt", %{tmp: tmp} do
@@ -819,16 +851,24 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert File.exists?(Path.join(dir, "lib/test_app/app.ex"))
       assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
       refute File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/components_screen.ex"))
+      refute File.exists?(Path.join(dir, "lib/test_app/profile_screen.ex"))
       refute File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
       refute File.exists?(Path.join(dir, "lib/test_app/db.ex"))
 
       home = File.read!(Path.join(dir, "lib/test_app/home_screen.ex"))
       app = File.read!(Path.join(dir, "lib/test_app/app.ex"))
       assert home =~ "Đà Lạt"
+      assert home =~ "Dala starter"
       refute home =~ "open_info"
       refute home =~ "open_ml"
+      refute home =~ "open_components"
+      refute home =~ "open_profile"
+      refute home =~ "push_screen"
       refute app =~ "Dala.ML.setup()"
       refute app =~ "InfoScreen"
+      refute app =~ "ComponentsScreen"
+      refute app =~ "ProfileScreen"
       refute app =~ "MlScreen"
     end
 
