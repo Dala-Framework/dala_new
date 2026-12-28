@@ -79,7 +79,7 @@ defmodule DalaNew.MixProject do
       maintainers: [
         "Manh Vu <manhvu@users.noreply.github.com>"
       ],
-      licenses: ["MIT", "MPL-2.0"],
+      licenses: ["MIT", "Apache-2.0"],
       files: ~w(lib .formatter.exs mix.exs README* LICENSE*
        AGENTS.md CHANGELOG.md priv),
       links: %{
