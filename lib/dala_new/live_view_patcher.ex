@@ -789,7 +789,7 @@ defmodule DalaNew.LiveViewPatcher do
     protocol v4 (`DalaBinaryProtocol.m`), Swift sources, Rust staticlib, and
     iOS 17 simulator target match the native template
   - Copies ALL compiled deps (Phoenix, Plug, Bandit, etc.) with a glob loop
-  - Ships crypto and ssl shims aligned with dala_dev 0.7.0 (iOS OTP has no
+  - Ships crypto and ssl shims aligned with dala_dev 0.7.1 (iOS OTP has no
     OpenSSL); copies runtime_tools/asn1/public_key from the host OTP
   - Builds and deploys JS/CSS assets to BEAMS_DIR/priv/static/ so Plug.Static
     can serve them (code:priv_dir(:app) resolves relative to the flat BEAMS_DIR)
@@ -984,7 +984,7 @@ defmodule DalaNew.LiveViewPatcher do
     APPEOF
     rm -rf "$CRYPTO_TMP"
 
-    echo "=== Creating ssl shim (HTTP-only; matches dala_dev 0.7.0) ==="
+    echo "=== Creating ssl shim (HTTP-only; matches dala_dev 0.7.1) ==="
     # thousand_island lists :ssl as a required OTP application.
     # The iOS OTP build does not include OpenSSL, so provide a pure-Erlang stub
     # that satisfies application startup; HTTP loopback never opens TLS sockets.

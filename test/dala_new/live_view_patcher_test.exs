@@ -357,7 +357,7 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert build_sh() =~ "xor_bytes(A, B) -> xor_bytes(A, B, [])."
     end
 
-    test "creates pure-Erlang ssl shim aligned with dala_dev 0.7.0" do
+    test "creates pure-Erlang ssl shim aligned with dala_dev 0.7.1" do
       content = build_sh()
       assert content =~ "Creating ssl shim"
       assert content =~ "ssl_not_supported"
@@ -380,6 +380,8 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert content =~ shared
       assert content =~ "DalaBinaryProtocol.m"
       assert content =~ "libdala_beam_ios.a"
+      assert content =~ "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
       assert content =~ "arm64-apple-ios17.0-simulator"
       assert content =~ "--minimum-deployment-target 17.0"
       refute content =~ "dala_nif.m"
@@ -387,6 +389,24 @@ defmodule DalaNew.LiveViewPatcherTest do
       refute content =~ "driver_tab_ios.c"
       refute content =~ "void dala_start_beam"
       refute content =~ "arm64-apple-ios16.0-simulator"
+    end
+
+    test "builds and force-loads required Rust iOS staticlibs" do
+      content = build_sh()
+
+      assert content =~ "ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a"
+      assert content =~
+               "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+
+      assert content =~ "native/dala_nif/target/release/libdala_nif.a"
+      refute content =~
+               ~s{RUST_NIF_LIB=$(ls "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)}
+
+      assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
+      assert content =~ "ERROR: Missing required Rust staticlib libdala_beam_ios.a"
+      assert content =~ "ERROR: Missing required Rust staticlib libdala_nif.a"
+      refute content =~
+               "cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib 2>/dev/null || true"
     end
 
     test "builds and deploys Phoenix static assets" do
@@ -493,7 +513,7 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert content =~ "import Config"
     end
 
-    test "generated config parses with dala_dev 0.7.0 keys and updated guidance" do
+    test "generated config parses with dala_dev 0.7.1 keys and updated guidance" do
       content = LiveViewPatcher.dala_exs_content(~s("/p/dala"), ~s("/p/elixir"), 4242)
 
       path =

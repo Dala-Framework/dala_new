@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0]
+
+### Changed
+
+- Generated projects now target **dala 0.16.0** and **dala_dev 0.7.1** (Hex constraints `~> 0.16.0` / `~> 0.7.1`; `--local` still emits `path:` deps). Updated generator defaults, help/README, template metadata, and tests.
+- Confirmed no generated template or build-script code changes required for `dala 0.16.0` / `dala_dev 0.7.1` (upstream changes reviewed; generator output is assign-driven).
+
 ## [0.10.0]
 
 ### Changed

@@ -76,8 +76,8 @@ defmodule DalaNew.ProjectGeneratorTest do
 
     test "exposes the target dala and dala_dev versions" do
       a = ProjectGenerator.assigns("my_app")
-      assert a.dala_version == "0.15.0"
-      assert a.dala_dev_version == "0.7.0"
+      assert a.dala_version == "0.16.0"
+      assert a.dala_dev_version == "0.7.1"
     end
 
     test "defaults to ml enabled and not simple_app" do
@@ -213,17 +213,17 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "defmodule TestApp.MixProject"
     end
 
-    test "mix.exs pins dala 0.15.0 and dala_dev 0.7.0", %{tmp: tmp} do
+    test "mix.exs pins dala 0.16.0 and dala_dev 0.7.1", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "mix.exs"))
-      assert content =~ ~r/\{:dala,\s+"~> 0\.15\.0"\}/
-      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.7\.0", only: :dev, runtime: false\}/
+      assert content =~ ~r/\{:dala,\s+"~> 0\.16\.0"\}/
+      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.7\.1", only: :dev, runtime: false\}/
     end
 
-    test ".tool-versions pins dala 0.15.0", %{tmp: tmp} do
+    test ".tool-versions pins dala 0.16.0", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, ".tool-versions"))
-      assert content =~ "dala 0.15.0"
+      assert content =~ "dala 0.16.0"
       refute content =~ "dala 0.7.2"
     end
 
@@ -573,8 +573,32 @@ defmodule DalaNew.ProjectGeneratorTest do
 
       assert content =~ ~s("$BUILD_DIR/DalaBinaryProtocol.o" \\)
       assert content =~ "libdala_beam_ios.a"
+      assert content =~ "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
       assert content =~ "arm64-apple-ios17.0-simulator"
       assert content =~ DalaNew.IosBuildSteps.native_compile_and_link("TestApp")
+    end
+
+    test "build.sh builds and force-loads required Rust iOS staticlibs", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "ios/build.sh"))
+
+      # Beam launcher staticlib (existing)
+      assert content =~ "ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a"
+      assert content =~ "$RUST_IOS_LIB"
+
+      # Dala NIF staticlib must resolve crate-local cargo target path (standalone crate)
+      assert content =~ "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "native/dala_nif/target/release/libdala_nif.a"
+      refute content =~
+               ~s{RUST_NIF_LIB=$(ls "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)}
+
+      # Both required libs are force-linked / linked and missing libs fail loudly
+      assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
+      assert content =~ "$NIF_FORCE_LOAD_ARGS"
+      assert content =~ "ERROR: Missing required Rust staticlib libdala_beam_ios.a"
+      assert content =~ "ERROR: Missing required Rust staticlib libdala_nif.a"
+      refute content =~ "cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib 2>/dev/null || true"
     end
 
     test "build.sh has no removed C/ObjC sources or duplicate Rust symbol stubs", %{tmp: tmp} do
@@ -628,7 +652,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "otp_src"
     end
 
-    test "dala.exs parses for dala_dev 0.7.0 and documents optional elixir_lib", %{tmp: tmp} do
+    test "dala.exs parses for dala_dev 0.7.1 and documents optional elixir_lib", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       path = Path.join(dir, "dala.exs")
       config = Config.Reader.read!(path)
@@ -1447,8 +1471,8 @@ defmodule DalaNew.ProjectGeneratorTest do
         content = File.read!(Path.join(dir, "mix.exs"))
         assert content =~ "path:"
         assert content =~ fake_dala
-        refute content =~ ~s("~> 0.15.0")
-        refute content =~ ~s("~> 0.7.0")
+        refute content =~ ~s("~> 0.16.0")
+        refute content =~ ~s("~> 0.7.1")
       after
         if prev, do: System.put_env("DALA_DIR", prev), else: System.delete_env("DALA_DIR")
       end

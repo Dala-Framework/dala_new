@@ -40,7 +40,7 @@ cd my_app
 mix dala.install    # first-run setup: download OTP runtime, generate icons, write dala.exs
 ```
 
-Generated projects target **dala 0.15.0** and **dala_dev 0.7.0** (or local
+Generated projects target **dala 0.16.0** and **dala_dev 0.7.1** (or local
 checkouts with `--local`). dala 0.12.1+ uses UI binary protocol v4, which
 changed the native wire format and decode entry points — rebuild the native
 runtime together with the BEAM files using `mix dala.deploy --native` after

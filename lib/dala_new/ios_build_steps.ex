@@ -55,11 +55,22 @@ defmodule DalaNew.IosBuildSteps do
         RUST_IOS_LIB=$(ls "$DALA_DIR/ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a" \
             "$DALA_DIR/ios/rust/target/release/libdala_beam_ios.a" 2>/dev/null | head -1 || true)
     fi
+    if [ -z "$RUST_IOS_LIB" ] || [ ! -f "$RUST_IOS_LIB" ]; then
+        echo "ERROR: Missing required Rust staticlib libdala_beam_ios.a (expected under $DALA_DIR/ios/rust/target/...)" >&2
+        exit 1
+    fi
+
     RUST_NIF_LIB=""
     if [ -d "$DALA_DIR/native/dala_nif" ]; then
         echo "=== Building iOS Rust NIF staticlib ==="
-        (cd "$DALA_DIR" && RUSTFLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup" cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib 2>/dev/null || true)
-        RUST_NIF_LIB=$(ls "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)
+        (cd "$DALA_DIR" && RUSTFLAGS="-C link-arg=-undefined -C link-arg=dynamic_lookup" cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib)
+        RUST_NIF_LIB=$(ls "$DALA_DIR/native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a" \
+            "$DALA_DIR/native/dala_nif/target/release/libdala_nif.a" \
+            "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)
+    fi
+    if [ -z "$RUST_NIF_LIB" ] || [ ! -f "$RUST_NIF_LIB" ]; then
+        echo "ERROR: Missing required Rust staticlib libdala_nif.a (expected under $DALA_DIR/native/dala_nif/target/...)" >&2
+        exit 1
     fi
 
     $CC -fobjc-arc -fmodules $IFLAGS \
