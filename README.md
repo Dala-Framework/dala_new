@@ -13,191 +13,90 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 [![Hexdocs badge](https://img.shields.io/badge/docs-hexdocs-purple)](https://hexdocs.pm/dala_new)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/manhvu/dala)
 
-Project generator for the [Dala](https://hexdocs.pm/dala) mobile framework. Installs a global `mix dala.new` command to generate native SwiftUI/Compose apps or LiveView-wrapped mobile projects.
+Project generator for the [Dala](https://hexdocs.pm/dala) mobile framework. Installs `mix dala.new` to generate native SwiftUI/Compose apps or LiveView-wrapped mobile projects.
 
-**Dual licensed under:**
-- **MIT License** (for original Mob New project portions) - see [LICENSE](LICENSE)
-- **Apache License 2.0** (for new contributions) - see [LICENSE-APACHE](LICENSE-APACHE)
-
-See [NOTICE](NOTICE) for attribution details.
-
-
-## For end-users
-
-### Installation
-
-`dala_new` is a Mix archive — install it globally, not as a project dependency:
+## Install
 
 ```bash
 mix archive.install hex dala_new
 ```
 
-### Usage
+## Usage
 
 ```bash
 mix dala.new my_app
 cd my_app
-mix dala.install    # first-run setup: download OTP runtime, generate icons, write dala.exs
+mix dala.install      # first-run setup (OTP runtime, icons, dala.exs)
+mix dala.deploy --native
 ```
 
 Generated projects target **dala 0.16.0** and **dala_dev 0.7.1** (or local
-checkouts with `--local`). dala 0.12.1+ uses UI binary protocol v4, which
-changed the native wire format and decode entry points — rebuild the native
-runtime together with the BEAM files using `mix dala.deploy --native` after
-upgrading dala.
-
-### Options
-
-| Option | Description |
-|--------|-------------|
-| `--ios` | Generate iOS boilerplate only (skip `android/`) |
-| `--android` | Generate Android boilerplate only (skip `ios/`) |
-| `--liveview` | Wrap a Phoenix LiveView app in a Dala WebView (combines with `--ios` / `--android`) |
-| `--no-install` | Skip `mix deps.get` after generation |
-| `--dest DIR` | Create the project in DIR (default: current directory) |
-| `--local` | Use `path:` deps pointing to local dala/dala_dev repos — see below |
-| `--no-ios` | Alias for `--android` (skip iOS boilerplate) |
-| `--no-android` | Alias for `--ios` (skip Android boilerplate) |
-
-`mix dala.install`, `mix dala.deploy`, and `mix dala.doctor` detect the project's
-platform set from on-disk layout, so a single-platform project skips the
-absent platform's setup automatically (no Android OTP download, no iOS
-toolchain check, etc.).
-
-### Local development mode (`--local`)
-
-> **This flag is for Dala framework contributors and library authors testing
-> unpublished changes. It is not intended for app developers — use the standard
-> `mix dala.new my_app` instead.**
-
-#### Installing the local dala_new archive
-
-When working on dala_new itself, build and force-install the archive to pick up your changes:
-
-```bash
-cd ~/code/dala_new && mix archive.build && mix archive.install $(ls dala_new-*.ez | tail -1) --force
-```
-
-Verify it's active:
-
-```bash
-mix archive        # dala_new should appear with the updated version
-mix dala.new --help
-```
-
-If you are working on Dala itself and want to test your changes end-to-end
-before publishing to Hex, pass `--local` to generate a project that depends on
-your local checkouts instead of the published packages:
-
-```bash
-mix dala.new my_app --local
-```
-
-This generates `mix.exs` with `path:` deps:
-
-```elixir
-{:dala,     path: "/path/to/dala"},
-{:dala_dev, path: "/path/to/dala_dev", only: :dev, runtime: false}
-```
-
-It also pre-fills `dala.exs` with your actual local paths so `mix dala.install`
-skips the path configuration prompts and proceeds straight to OTP download and
-icon generation.
-
-**Path resolution** (in order):
-
-1. `DALA_DIR` / `DALA_DEV_DIR` environment variables
-2. `./dala` / `./dala_dev` in the current directory (e.g. running from `~/code`)
-3. `../dala` / `../dala_dev` relative to the current directory
-
-```bash
-# If dala and dala_dev live alongside each other in ~/code:
-cd ~/code
-mix dala.new my_app --local   # auto-detects ~/code/dala and ~/code/dala_dev
-
-# Or set explicitly from anywhere:
-DALA_DIR=~/code/dala DALA_DEV_DIR=~/code/dala_dev mix dala.new my_app --local
-```
-
-## What gets generated
-
-```
-my_app/
-├── mix.exs
-├── lib/
-│   └── my_app/
-│       ├── app.ex           # Dala.App entry point
-│       └── home_screen.ex   # starter screen
-├── android/
-│   ├── build.gradle
-│   └── app/
-│       └── src/main/
-│           ├── AndroidManifest.xml
-│           └── java/com/example/my_app/
-│               ├── MainActivity.kt
-│               ├── DalaBridge.kt
-│               └── DalaNode.kt
-└── ios/
-    ├── AppDelegate.m
-    ├── beam_main.m
-    ├── build.sh
-    └── Info.plist
-```
-
-## Next steps after generation
-
-First deploy (builds the native app and installs it):
+checkouts with `--local`). After upgrading Dala, rebuild native + BEAMs together:
 
 ```bash
 mix dala.deploy --native
 ```
 
-Protocol v4 requires the native runtime and BEAM files to be rebuilt together
-after upgrading dala (`mix dala.deploy --native`). Subsequent pushes without
-native changes stay fast:
+### Options
+
+| Option | Description |
+|---|---|
+| `--ios` / `--android` | Generate one platform only (`--no-ios` / `--no-android` also work) |
+| `--liveview` | Wrap a Phoenix LiveView app in a Dala WebView |
+| `--no-install` | Skip `mix deps.get` |
+| `--dest DIR` | Create project in `DIR` (default: `.`) |
+| `--local` | Use local `path:` deps for `dala`/`dala_dev` (contributors only) |
+
+`mix dala.install`, `mix dala.deploy`, and `mix dala.doctor` detect the
+platforms present on disk and skip the rest.
+
+### Local mode (`--local`)
+
+For Dala framework contributors testing unpublished changes (not for app users).
 
 ```bash
-mix dala.deploy        # push + restart
+# auto-detect ./dala and ./dala_dev (or ../dala ../dala_dev)
+mix dala.new my_app --local
+
+# or set paths explicitly
+DALA_DIR=~/code/dala DALA_DEV_DIR=~/code/dala_dev mix dala.new my_app --local
 ```
 
-Day-to-day (hot-pushes changed BEAMs, no native rebuild):
+`--local` emits `path:` deps and pre-fills `dala.exs` so `mix dala.install` can
+skip path prompts.
+
+## Generated layout
+
+```text
+my_app/
+├── mix.exs
+├── lib/my_app/{app.ex,home_screen.ex}
+├── android/   (Gradle project, JNI bridge, Kotlin MainActivity)
+└── ios/       (AppDelegate, beam_main.m, build.sh, Info.plist)
+```
+
+## Day-to-day
 
 ```bash
-mix dala.deploy        # push + restart
-mix dala.watch         # auto-push on file save
-mix dala.connect       # open IEx connected to the running device node
+mix dala.deploy   # push changed BEAMs + restart
+mix dala.watch    # auto-push on save
+mix dala.connect  # IEx to running device node
 ```
 
-## For contributors and library authors
-
-### Building and installing locally
+## Contributing
 
 ```bash
-cd ~/code/dala_new
-mix archive.build                          # produces dala_new-<version>.ez
-mix archive.install dala_new-0.5.1.ez --force
-mix archive                                # verify install
+mix archive.build
+mix archive.install dala_new-*.ez --force   # install local archive
+mix test
+mix test --include integration              # runs real `mix phx.new` (~minute)
 ```
 
-To publish a new version: bump `version:` in `mix.exs`, then
-`mix hex.publish archive`.
+Templates live in `priv/templates/dala.new/` and are rendered by
+`DalaNew.ProjectGenerator`. LiveView projects are scaffolded via `mix phx.new`
+and patched by `DalaNew.LiveViewPatcher`.
 
-### Testing
+## Docs & license
 
-```bash
-mix test                        # unit tests (fast)
-mix test --include integration  # also runs `mix phx.new` subprocesses (~minute)
-```
-
-The integration tests generate real LV projects in tmp dirs to verify the
-end-to-end output. Worth running locally before publishing a new version.
-
-### Project structure
-
-Templates live at `priv/templates/dala.new/`, rendered with EEx by
-`DalaNew.ProjectGenerator`. The LiveView path additionally runs `mix phx.new`
-as a subprocess and patches the result via `DalaNew.LiveViewPatcher`.
-
-## Documentation
-
-Full guide at [hexdocs.pm/dala](https://hexdocs.pm/dala), including [Getting Started](https://hexdocs.pm/dala/getting_started.html), screen lifecycle, components, navigation, and live debugging.
+- Docs: [hexdocs.pm/dala](https://hexdocs.pm/dala) ([Getting Started](https://hexdocs.pm/dala/getting_started.html))
+- License: MIT and Apache-2.0 (see [LICENSE](LICENSE), [LICENSE-APACHE](LICENSE-APACHE), [NOTICE](NOTICE))
