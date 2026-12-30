@@ -76,7 +76,7 @@ defmodule DalaNew.ProjectGeneratorTest do
 
     test "exposes the target dala and dala_dev versions" do
       a = ProjectGenerator.assigns("my_app")
-      assert a.dala_version == "0.13.0"
+      assert a.dala_version == "0.15.0"
       assert a.dala_dev_version == "0.6.0"
     end
 
@@ -213,17 +213,17 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "defmodule TestApp.MixProject"
     end
 
-    test "mix.exs pins dala 0.13.0 and dala_dev 0.6.0", %{tmp: tmp} do
+    test "mix.exs pins dala 0.15.0 and dala_dev 0.6.0", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "mix.exs"))
-      assert content =~ ~r/\{:dala,\s+"~> 0\.13\.0"\}/
+      assert content =~ ~r/\{:dala,\s+"~> 0\.15\.0"\}/
       assert content =~ ~r/\{:dala_dev,\s+"~> 0\.6\.0", only: :dev, runtime: false\}/
     end
 
-    test ".tool-versions pins dala 0.13.0", %{tmp: tmp} do
+    test ".tool-versions pins dala 0.15.0", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, ".tool-versions"))
-      assert content =~ "dala 0.13.0"
+      assert content =~ "dala 0.15.0"
       refute content =~ "dala 0.7.2"
     end
 

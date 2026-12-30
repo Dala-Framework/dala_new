@@ -2,6 +2,7 @@ defmodule <%= module_name %>.MlScreen do
   @moduledoc "Machine learning Burn demo screen for <%= display_name %>."
   use Dala.Screen
 
+  alias Dala.Event.Address
   alias Dala.Ui.Widgets
 
   def mount(_params, _session, socket) do
@@ -67,7 +68,7 @@ defmodule <%= module_name %>.MlScreen do
     ])
   end
 
-  def handle_event(:run_demo, _params, socket) do
+  def handle_event(%Address{id: :run_demo}, :tap, _payload, socket) do
     {status, output} = run_burn_demo()
 
     socket =
@@ -78,9 +79,11 @@ defmodule <%= module_name %>.MlScreen do
     {:noreply, socket}
   end
 
-  def handle_event(:go_back, _params, socket) do
+  def handle_event(%Address{id: :go_back}, :tap, _payload, socket) do
     {:noreply, Dala.Socket.pop_screen(socket)}
   end
+
+  def handle_event(_address, _event, _payload, socket), do: {:noreply, socket}
 
   defp run_burn_demo do
     _ = Dala.ML.setup()

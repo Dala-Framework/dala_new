@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0]
+
+### Changed
+
+- Generated projects now target **dala 0.15.0** (Hex constraint `~> 0.15.0`; `--local` still emits `path:` deps). Updated generator defaults, template metadata, and tests.
+- Native starter screen templates now use canonical Dala event delivery (`handle_event/4` with `%Dala.Event.Address{id: ...}` and `:tap`/`:change`/`:select` event kinds) instead of legacy `handle_event/3` / `event_delivery: :legacy`.
+- Native starter screen templates now use Spark DSL `screen` blocks (`attributes do` + `screen name: ... do ... end`) with `defui` for reusable UI pieces, instead of manual `render/1` trees built with `Dala.Ui.Widgets.*`. Mount is generated from declared attributes; screens that need custom init (e.g. ML demo) define `mount/3` explicitly.
+
 ## [0.8.0]
 
 ### Changed

@@ -2,132 +2,139 @@ defmodule <%= module_name %>.ComponentsScreen do
   @moduledoc "Components showcase screen for <%= display_name %>."
   use Dala.Screen
 
-  alias Dala.Ui.Widgets
+  alias Dala.Event.Address
 
-  def mount(_params, _session, socket) do
-    socket =
-      socket
-      |> Dala.Socket.assign(:query, "")
-      |> Dala.Socket.assign(:name, "")
-      |> Dala.Socket.assign(:notifications, true)
-      |> Dala.Socket.assign(:dark_mode, false)
-      |> Dala.Socket.assign(:accept_terms, false)
-      |> Dala.Socket.assign(:plan, "starter")
-      |> Dala.Socket.assign(:volume, 0.4)
-      |> Dala.Socket.assign(:segment, "week")
-      |> Dala.Socket.assign(:country, "vn")
+  attributes do
+    attribute :query, :string, default: ""
+    attribute :name, :string, default: ""
+    attribute :notifications, :boolean, default: true
+    attribute :dark_mode, :boolean, default: false
+    attribute :accept_terms, :boolean, default: false
+    attribute :plan, :string, default: "starter"
+    attribute :volume, :float, default: 0.4
+    attribute :segment, :string, default: "week"
+    attribute :country, :string, default: "vn"
 
-    {:ok, socket}
+    computed(:volume_label, fn assigns ->
+      "Volume #{round((assigns[:volume] || 0.4) * 100)}%"
+    end)
   end
 
-  def render(assigns) do
-    Widgets.scroll([background: :background], [
-      Widgets.column([background: :background, padding: :space_lg, gap: :space_md], [
-        Widgets.row([justify_content: :space_between, align_items: :center, fill_width: true], [
-          Widgets.column([gap: :space_xs], [
-            Widgets.text(text: "Components", text_size: :xl, font_weight: "bold", text_color: :on_surface),
-            Widgets.text(text: "A quick tour of common Dala UI building blocks", text_size: :sm, text_color: :muted)
-          ]),
-          Widgets.icon_button(icon: "xmark", on_tap: :go_back)
-        ]),
+  screen name: :components do
+    scroll background: :background do
+      column background: :background, padding: :space_lg, gap: :space_md do
+        row justify_content: :space_between, align_items: :center, fill_width: true do
+          column gap: :space_xs do
+            text "Components", text_size: :xl, font_weight: "bold", text_color: :on_surface
+            text "A quick tour of common Dala UI building blocks", text_size: :sm, text_color: :muted
+          end
+          icon_button icon: "xmark", on_tap: :go_back
+        end
 
-        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
-          Widgets.column([gap: :space_sm], [
-            section_title("Input"),
-            Widgets.search_bar(placeholder: "Search components...", text: assigns[:query] || "", on_change: :query_changed),
-            Widgets.text_field(placeholder: "Your name", text: assigns[:name] || "", on_change: :name_changed),
-            Widgets.dropdown_select(
-              label: "Country",
+        card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+          column gap: :space_sm do
+            section_title("Input")
+            search_bar placeholder: "Search components...", text: @query, on_change: :query_changed
+            text_field placeholder: "Your name", text: @name, on_change: :name_changed
+            dropdown_select label: "Country",
               placeholder: "Select a country",
               options: [%{label: "Vietnam", value: "vn"}, %{label: "Japan", value: "jp"}, %{label: "USA", value: "us"}],
-              value: assigns[:country] || "vn",
+              value: @country,
               on_change: :country_changed
-            )
-          ])
-        ]),
+          end
+        end
 
-        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
-          Widgets.column([gap: :space_sm], [
-            section_title("Toggles & choices"),
-            Widgets.row([justify_content: :space_between, align_items: :center, fill_width: true], [
-              Widgets.text(text: "Notifications", text_size: :md, text_color: :on_surface),
-              Widgets.switch(value: assigns[:notifications] || false, on_toggle: :notifications_toggled)
-            ]),
-            Widgets.checkbox(value: assigns[:accept_terms] || false, on_change: :terms_changed, label: "Accept terms"),
-            Widgets.radio(selected: assigns[:plan] == "starter", on_select: :plan_starter, label: "Starter plan", group: "plan"),
-            Widgets.radio(selected: assigns[:plan] == "pro", on_select: :plan_pro, label: "Pro plan", group: "plan")
-          ])
-        ]),
+        card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+          column gap: :space_sm do
+            section_title("Toggles & choices")
+            row justify_content: :space_between, align_items: :center, fill_width: true do
+              text "Notifications", text_size: :md, text_color: :on_surface
+              switch value: @notifications, on_toggle: :notifications_toggled
+            end
+            checkbox value: @accept_terms, on_change: :terms_changed, label: "Accept terms"
+            radio selected: (@plan == "starter"), on_select: :plan_starter, label: "Starter plan", group: "plan"
+            radio selected: (@plan == "pro"), on_select: :plan_pro, label: "Pro plan", group: "plan"
+          end
+        end
 
-        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
-          Widgets.column([gap: :space_sm], [
-            section_title("Controls"),
-            Widgets.segmented_button(
-              segments: [%{id: "day", label: "Day"}, %{id: "week", label: "Week"}, %{id: "month", label: "Month"}],
-              selected: assigns[:segment] || "week",
+        card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+          column gap: :space_sm do
+            section_title("Controls")
+            segmented_button segments: [%{id: "day", label: "Day"}, %{id: "week", label: "Week"}, %{id: "month", label: "Month"}],
+              selected: @segment,
               on_select: :segment_changed
-            ),
-            Widgets.text(text: "Volume #{round((assigns[:volume] || 0.4) * 100)}%", text_size: :sm, text_color: :muted),
-            Widgets.slider(value: assigns[:volume] || 0.4, min_value: 0, max_value: 1, step: 0.05, on_change: :volume_changed),
-            Widgets.row([gap: :space_sm], [
-              Widgets.chip(label: "UI", selected: true),
-              Widgets.chip(label: "Native", selected: false),
-              Widgets.chip(label: "Live", selected: false, icon: "bolt")
-            ])
-          ])
-        ]),
+            text @volume_label, text_size: :sm, text_color: :muted
+            slider value: @volume, min_value: 0, max_value: 1, step: 0.05, on_change: :volume_changed
+            row gap: :space_sm do
+              chip label: "UI", selected: true
+              chip label: "Native", selected: false
+              chip label: "Live", selected: false, icon: "bolt"
+            end
+          end
+        end
 
-        Widgets.card([background: :surface, padding: :space_md, corner_radius: 18, fill_width: true], [
-          Widgets.column([gap: :space_sm], [
-            section_title("Status"),
-            Widgets.row([gap: :space_sm, align_items: :center], [
-              Widgets.activity_indicator(size: :small, color: :primary),
-              Widgets.text(text: "Loading preview", text_size: :sm, text_color: :muted)
-            ]),
-            Widgets.progress_bar(progress: 0.64, color: :primary),
-            Widgets.row([gap: :space_sm, align_items: :center], [
-              Widgets.badge([count: 3, color: :error], [
-                Widgets.icon(name: "bell", text_size: 20, text_color: :on_surface)
-              ]),
-              Widgets.text(text: "Badges and icons work together", text_size: :sm, text_color: :muted)
-            ])
-          ])
-        ]),
+        card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+          column gap: :space_sm do
+            section_title("Status")
+            row gap: :space_sm, align_items: :center do
+              activity_indicator size: :small, color: :primary
+              text "Loading preview", text_size: :sm, text_color: :muted
+            end
+            progress_bar progress: 0.64, color: :primary
+            row gap: :space_sm, align_items: :center do
+              badge count: 3, color: :error do
+                icon name: "bell", text_size: 20, text_color: :on_surface
+              end
+              text "Badges and icons work together", text_size: :sm, text_color: :muted
+            end
+          end
+        end
 
-        Widgets.button(
-          text: "Back",
+        button "Back",
           background: :surface,
           text_color: :on_surface,
           fill_width: true,
           padding: :space_md,
           on_tap: :go_back
-        )
-      ])
-    ])
+      end
+    end
   end
 
-  defp section_title(title) do
-    Widgets.text(text: title, text_size: :md, font_weight: "semibold", text_color: :on_surface)
+  defui section_title(title) do
+    text title, text_size: :md, font_weight: "semibold", text_color: :on_surface
   end
 
-  def handle_event(:go_back, _params, socket), do: {:noreply, Dala.Socket.pop_screen(socket)}
-  def handle_event(:query_changed, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :query, value)}
-  def handle_event(:query_changed, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :query, value)}
-  def handle_event(:name_changed, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :name, value)}
-  def handle_event(:name_changed, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :name, value)}
-  def handle_event(:notifications_toggled, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :notifications, truthy?(value))}
-  def handle_event(:notifications_toggled, value, socket), do: {:noreply, Dala.Socket.assign(socket, :notifications, truthy?(value))}
-  def handle_event(:terms_changed, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :accept_terms, truthy?(value))}
-  def handle_event(:terms_changed, value, socket), do: {:noreply, Dala.Socket.assign(socket, :accept_terms, truthy?(value))}
-  def handle_event(:plan_starter, _params, socket), do: {:noreply, Dala.Socket.assign(socket, :plan, "starter")}
-  def handle_event(:plan_pro, _params, socket), do: {:noreply, Dala.Socket.assign(socket, :plan, "pro")}
-  def handle_event(:volume_changed, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :volume, to_number(value, 0.4))}
-  def handle_event(:volume_changed, value, socket), do: {:noreply, Dala.Socket.assign(socket, :volume, to_number(value, 0.4))}
-  def handle_event(:segment_changed, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :segment, value)}
-  def handle_event(:segment_changed, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :segment, value)}
-  def handle_event(:country_changed, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :country, value)}
-  def handle_event(:country_changed, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :country, value)}
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
+  def handle_event(%Address{id: :go_back}, :tap, _payload, socket), do: {:noreply, Dala.Socket.pop_screen(socket)}
+
+  def handle_event(%Address{id: :query_changed}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :query, value)}
+  def handle_event(%Address{id: :query_changed}, :change, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :query, value)}
+
+  def handle_event(%Address{id: :name_changed}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :name, value)}
+  def handle_event(%Address{id: :name_changed}, :change, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :name, value)}
+
+  def handle_event(%Address{id: :notifications_toggled}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :notifications, truthy?(value))}
+  def handle_event(%Address{id: :notifications_toggled}, :change, value, socket), do: {:noreply, Dala.Socket.assign(socket, :notifications, truthy?(value))}
+
+  def handle_event(%Address{id: :terms_changed}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :accept_terms, truthy?(value))}
+  def handle_event(%Address{id: :terms_changed}, :change, value, socket), do: {:noreply, Dala.Socket.assign(socket, :accept_terms, truthy?(value))}
+
+  def handle_event(%Address{id: :plan_starter}, _event, _payload, socket), do: {:noreply, Dala.Socket.assign(socket, :plan, "starter")}
+  def handle_event(%Address{id: :plan_pro}, _event, _payload, socket), do: {:noreply, Dala.Socket.assign(socket, :plan, "pro")}
+
+  def handle_event(%Address{id: :volume_changed}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :volume, to_number(value, 0.4))}
+  def handle_event(%Address{id: :volume_changed}, :change, value, socket), do: {:noreply, Dala.Socket.assign(socket, :volume, to_number(value, 0.4))}
+
+  def handle_event(%Address{id: :segment_changed}, :select, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :segment, value)}
+  def handle_event(%Address{id: :segment_changed}, :select, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :segment, value)}
+  def handle_event(%Address{id: :segment_changed}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :segment, value)}
+  def handle_event(%Address{id: :segment_changed}, :change, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :segment, value)}
+
+  def handle_event(%Address{id: :country_changed}, :select, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :country, value)}
+  def handle_event(%Address{id: :country_changed}, :select, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :country, value)}
+  def handle_event(%Address{id: :country_changed}, :change, %{"value" => value}, socket), do: {:noreply, Dala.Socket.assign(socket, :country, value)}
+  def handle_event(%Address{id: :country_changed}, :change, value, socket) when is_binary(value), do: {:noreply, Dala.Socket.assign(socket, :country, value)}
+
+  def handle_event(_address, _event, _payload, socket), do: {:noreply, socket}
 
   defp truthy?(value) when value in [true, "true", 1, "1"], do: true
   defp truthy?(_), do: false
