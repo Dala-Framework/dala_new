@@ -23,3 +23,4 @@ plan.md
 .expert
 .elixir_ls
 .DS_Store
+.tool-versions
