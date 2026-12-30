@@ -61,7 +61,7 @@ defmodule DalaNew.MixProject do
       main: "readme",
       logo: "assets/logo/Dala_logo_512.png",
       source_ref: "v#{@version}",
-      source_url: "https://github.com/manhvu/dala_new",
+      source_url: "https://github.com/Dala-Framework/dala_new",
       extra_section: "GUIDES",
       extras: [
         {"README.md", title: "Home"}
