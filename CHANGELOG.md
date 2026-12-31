@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0]
+
+### Changed
+
+- Generated projects now target **dala 0.17.0** and **dala_dev 0.8.0** (Hex constraints `~> 0.17.0` / `~> 0.8.0`; `--local` still emits `path:` deps). Updated generator defaults, help/README, template metadata, LiveView patcher version labels, and tests.
+- Adjusted default native templates for strict DSL verification compatibility: profile email is now an attribute (avoids `@` literal being parsed as an attr ref) and Home/Profile handler refs are inlined instead of passed as defui handler args.
+
 ## [0.12.0]
 
 ### Changed

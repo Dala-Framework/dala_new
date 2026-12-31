@@ -5,6 +5,7 @@ defmodule <%= module_name %>.ProfileScreen do
   alias Dala.Event.Address
 
   attributes do
+    attribute :email, :string, default: "user@example.com"
     attribute :email_alerts, :boolean, default: true
     attribute :push_alerts, :boolean, default: false
     attribute :public_profile, :boolean, default: true
@@ -23,7 +24,7 @@ defmodule <%= module_name %>.ProfileScreen do
             avatar fallback: "<%= display_name |> String.first() %>", size: 56, background: :primary, text_color: :on_primary
             column gap: 4 do
               text "<%= display_name %> User", text_size: :lg, font_weight: "semibold", text_color: :on_surface
-              text "user@example.com", text_size: :sm, text_color: :muted
+              text @email, text_size: :sm, text_color: :muted
               row gap: :space_xs, align_items: :center do
                 icon name: "checkmark.seal.fill", text_size: 14, text_color: :primary
                 text "Starter member", text_size: :xs, text_color: :primary
@@ -35,11 +36,29 @@ defmodule <%= module_name %>.ProfileScreen do
         card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
           column gap: :space_sm do
             text "Settings", text_size: :md, font_weight: "semibold", text_color: :on_surface
-            setting_row("Email alerts", "Get important account updates", :email_alerts, @email_alerts)
+            row justify_content: :space_between, align_items: :center, fill_width: true do
+              column gap: 2, fill_width: true do
+                text "Email alerts", text_size: :md, text_color: :on_surface
+                text "Get important account updates", text_size: :sm, text_color: :muted
+              end
+              switch value: @email_alerts, on_toggle: :email_alerts
+            end
             divider color: :background
-            setting_row("Push alerts", "Receive reminders on your device", :push_alerts, @push_alerts)
+            row justify_content: :space_between, align_items: :center, fill_width: true do
+              column gap: 2, fill_width: true do
+                text "Push alerts", text_size: :md, text_color: :on_surface
+                text "Receive reminders on your device", text_size: :sm, text_color: :muted
+              end
+              switch value: @push_alerts, on_toggle: :push_alerts
+            end
             divider color: :background
-            setting_row("Public profile", "Show your profile in shared spaces", :public_profile, @public_profile)
+            row justify_content: :space_between, align_items: :center, fill_width: true do
+              column gap: 2, fill_width: true do
+                text "Public profile", text_size: :md, text_color: :on_surface
+                text "Show your profile in shared spaces", text_size: :sm, text_color: :muted
+              end
+              switch value: @public_profile, on_toggle: :public_profile
+            end
           end
         end
 
@@ -59,16 +78,6 @@ defmodule <%= module_name %>.ProfileScreen do
           padding: :space_md,
           on_tap: :go_back
       end
-    end
-  end
-
-  defui setting_row(title, subtitle, key, value) do
-    row justify_content: :space_between, align_items: :center, fill_width: true do
-      column gap: 2, fill_width: true do
-        text title, text_size: :md, text_color: :on_surface
-        text subtitle, text_size: :sm, text_color: :muted
-      end
-      switch value: value, on_toggle: key
     end
   end
 

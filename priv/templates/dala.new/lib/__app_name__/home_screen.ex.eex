@@ -66,28 +66,50 @@ defmodule <%= module_name %>.HomeScreen do
           end
         end
         text "Explore screens", text_size: :sm, font_weight: "semibold", text_color: :muted
-        nav_card("Components", "Forms, controls, and UI building blocks", "square.grid.2x2", :open_components)
-        nav_card("Profile", "A realistic settings-style profile screen", "person.crop.circle", :open_profile)
-<%= if ml_enabled do %>
-        nav_card("ML Demo", "Run a local Burn flow and inspect output", "bolt.circle", :open_ml)
-<% end %>
-      end
-    end
-  end
-
-  defui nav_card(title, subtitle, icon_name, event) do
-    pressable on_press: event do
-      card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
-        row gap: :space_md, align_items: :center, fill_width: true do
-          box background: :background, padding: :space_sm, corner_radius: 12 do
-            icon name: icon_name, text_size: 20, text_color: :primary
+        pressable on_press: :open_components do
+          card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+            row gap: :space_md, align_items: :center, fill_width: true do
+              box background: :background, padding: :space_sm, corner_radius: 12 do
+                icon name: "square.grid.2x2", text_size: 20, text_color: :primary
+              end
+              column gap: 2, fill_width: true do
+                text "Components", text_size: :md, font_weight: "semibold", text_color: :on_surface
+                text "Forms, controls, and UI building blocks", text_size: :sm, text_color: :muted
+              end
+              icon name: "chevron.right", text_size: 16, text_color: :muted
+            end
           end
-          column gap: 2, fill_width: true do
-            text title, text_size: :md, font_weight: "semibold", text_color: :on_surface
-            text subtitle, text_size: :sm, text_color: :muted
-          end
-          icon name: "chevron.right", text_size: 16, text_color: :muted
         end
+        pressable on_press: :open_profile do
+          card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+            row gap: :space_md, align_items: :center, fill_width: true do
+              box background: :background, padding: :space_sm, corner_radius: 12 do
+                icon name: "person.crop.circle", text_size: 20, text_color: :primary
+              end
+              column gap: 2, fill_width: true do
+                text "Profile", text_size: :md, font_weight: "semibold", text_color: :on_surface
+                text "A realistic settings-style profile screen", text_size: :sm, text_color: :muted
+              end
+              icon name: "chevron.right", text_size: 16, text_color: :muted
+            end
+          end
+        end
+<%= if ml_enabled do %>
+        pressable on_press: :open_ml do
+          card background: :surface, padding: :space_md, corner_radius: 18, fill_width: true do
+            row gap: :space_md, align_items: :center, fill_width: true do
+              box background: :background, padding: :space_sm, corner_radius: 12 do
+                icon name: "bolt.circle", text_size: 20, text_color: :primary
+              end
+              column gap: 2, fill_width: true do
+                text "ML Demo", text_size: :md, font_weight: "semibold", text_color: :on_surface
+                text "Run a local Burn flow and inspect output", text_size: :sm, text_color: :muted
+              end
+              icon name: "chevron.right", text_size: 16, text_color: :muted
+            end
+          end
+        end
+<% end %>
       end
     end
   end
