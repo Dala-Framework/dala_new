@@ -3,6 +3,19 @@ plugins {
     id 'kotlin-android'
 }
 
+// Dala Android builds are tested with OpenJDK 17/21 (LTS). Newer JDKs may work
+// with newer Gradle/AGP, but use OpenJDK 17 or 21 if you hit toolchain errors.
+def javaMajor = JavaVersion.current().majorVersion.toInteger()
+if (javaMajor < 17) {
+    throw new GradleException(
+        "Dala Android build requires OpenJDK 17+ (found Java ${JavaVersion.current()}). " +
+        "Install OpenJDK 17 or 21 and set JAVA_HOME / Gradle JDK to that installation."
+    )
+}
+if (javaMajor > 21) {
+    logger.warn("Dala Android build: Java ${JavaVersion.current()} is newer than tested (OpenJDK 17/21). If the build fails, use OpenJDK 17 or 21.")
+}
+
 // ── Dala path config ───────────────────────────────────────────────────
 // Reads from android/local.properties, falls back to environment variables.
 def localProps = new Properties()
@@ -45,9 +58,9 @@ android {
         cmake {
             path "src/main/jni/CMakeLists.txt"
             version "3.22.1"
-            // CMake builds the generated JNI shim and warns when dala 0.12's
-            // Rust libraries (libdala_beam.so, libdala_nif.so) are missing from
-            // src/main/jniLibs/<abi>/ — see CMakeLists.txt.
+            // CMake builds Rust static libs (libdala_nif.a, libdala_beam.a) for the
+            // selected ABI, then links them into the JNI shared library. If a required
+            // toolchain prerequisite is missing, CMake fails with an actionable message.
         }
     }
 
@@ -90,12 +103,14 @@ dependencies {
     implementation 'com.google.android.gms:play-services-location:21.0.1'
 
     // CameraX (QR scanner via DalaScannerActivity)
-    implementation 'androidx.camera:camera-camera2:1.3.4'
-    implementation 'androidx.camera:camera-lifecycle:1.3.4'
-    implementation 'androidx.camera:camera-view:1.3.4'
+    // 1.4.2+ ships 16 KB-aligned native libs (arm64-v8a/armeabi-v7a).
+    implementation 'androidx.camera:camera-camera2:1.4.2'
+    implementation 'androidx.camera:camera-lifecycle:1.4.2'
+    implementation 'androidx.camera:camera-view:1.4.2'
 
     // ML Kit barcode scanning (QR scanner)
-    implementation 'com.google.mlkit:barcode-scanning:17.2.0'
+    // 17.3.0 ships 16 KB-aligned arm64-v8a native libs (fixes Android 16 KB warning).
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
 
     // Media3 ExoPlayer (video playback)
     implementation 'androidx.media3:media3-exoplayer:1.3.1'

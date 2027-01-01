@@ -208,7 +208,7 @@ defmodule DalaNew.LiveViewGenerator do
          # 6. Patch mix.exs to include src/ in erlc_paths
          :ok <- patch_mix_exs_erlc(project_dir),
          # 7. Write dala.exs with liveview_port
-         :ok <- write_dala_exs(project_dir, a.dala_exs_dala_dir, a.dala_exs_elixir_lib, port),
+         :ok <- write_dala_exs(project_dir, a.dala_exs_dala_dir, a.dala_exs_elixir_lib, port, a.bundle_id),
          # 7b. Patch Phoenix's config files so `mix phx.server` uses the same
          #     port as the on-device runtime in dala_app.ex.
          :ok <- patch_config_ports(project_dir, port),
@@ -265,12 +265,12 @@ defmodule DalaNew.LiveViewGenerator do
     :ok
   end
 
-  defp write_dala_exs(project_dir, dala_exs_dala_dir, dala_exs_elixir_lib, port) do
+  defp write_dala_exs(project_dir, dala_exs_dala_dir, dala_exs_elixir_lib, port, bundle_id) do
     path = Path.join(project_dir, "dala.exs")
 
     File.write!(
       path,
-      LiveViewPatcher.dala_exs_content(dala_exs_dala_dir, dala_exs_elixir_lib, port)
+      LiveViewPatcher.dala_exs_content(dala_exs_dala_dir, dala_exs_elixir_lib, port, bundle_id)
     )
 
     Mix.shell().info([:green, "* create ", :reset, path])

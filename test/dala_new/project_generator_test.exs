@@ -373,6 +373,28 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "package com.example.test_app"
     end
 
+    test "DalaBridge.kt exposes background execution lease contract", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+
+      bridge =
+        File.read!(Path.join(dir, "android/app/src/main/java/com/example/test_app/DalaBridge.kt"))
+
+      service =
+        File.read!(
+          Path.join(dir, "android/app/src/main/java/com/example/test_app/BeamForegroundService.kt")
+        )
+
+      assert bridge =~ "fun backgroundAcquire(name: String, title: String, body: String): String"
+      assert bridge =~ "fun backgroundRelease(): String"
+      refute bridge =~ "background_keep_alive"
+      refute bridge =~ "background_stop()"
+
+      assert service =~ "EXTRA_TITLE"
+      assert service =~ "EXTRA_BODY"
+      assert service =~ "START_NOT_STICKY"
+      refute service =~ "START_STICKY"
+    end
+
     test "DalaBridge.kt decodes v4 full-tree frames with canonical validation", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
@@ -649,6 +671,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "dala.exs"))
       assert content =~ "dala_dir"
       assert content =~ "elixir_lib"
+      assert content =~ "bundle_id"
       refute content =~ "otp_src"
     end
 
@@ -659,10 +682,28 @@ defmodule DalaNew.ProjectGeneratorTest do
       dev = config[:dala_dev]
       assert is_binary(dev[:dala_dir])
       assert is_binary(dev[:elixir_lib])
+      assert dev[:bundle_id] == "com.example.test_app"
 
       content = File.read!(path)
       assert content =~ "Optional"
       assert content =~ "auto-detects"
+    end
+
+    test "dala.exs sets default bundle_id from app name and honors DALA_BUNDLE_PREFIX", %{tmp: tmp} do
+      System.delete_env("DALA_BUNDLE_PREFIX")
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      config = Config.Reader.read!(Path.join(dir, "dala.exs"))
+      assert config[:dala_dev][:bundle_id] == "com.example.test_app"
+
+      System.put_env("DALA_BUNDLE_PREFIX", "net.acme")
+
+      try do
+        {:ok, dir2} = ProjectGenerator.generate("prefixed_app", tmp)
+        config2 = Config.Reader.read!(Path.join(dir2, "dala.exs"))
+        assert config2[:dala_dev][:bundle_id] == "net.acme.prefixed_app"
+      after
+        System.delete_env("DALA_BUNDLE_PREFIX")
+      end
     end
 
     test "generates .gitignore", %{tmp: tmp} do
@@ -744,6 +785,13 @@ defmodule DalaNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "ios/Info.plist"))
       assert content =~ "CFBundleIconName"
       assert content =~ "AppIcon"
+    end
+
+    test "Info.plist does not declare silent-audio background mode by default", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "ios/Info.plist"))
+      refute content =~ "UIBackgroundModes"
+      refute content =~ "<string>audio</string>"
     end
 
     test "build.sh does not use xcrun simctl launch --console", %{tmp: tmp} do
@@ -1127,6 +1175,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "dala.exs"))
       assert content =~ "liveview_port:"
       assert content =~ "dala_dev"
+      assert content =~ "bundle_id"
     end
 
     @tag :integration
@@ -1135,6 +1184,23 @@ defmodule DalaNew.ProjectGeneratorTest do
       content = File.read!(Path.join(dir, "dala.exs"))
       assert content =~ "dala_dir"
       assert content =~ "elixir_lib"
+      assert content =~ ~s(bundle_id: "com.example.lv_test")
+    end
+
+    @tag :integration
+    test "LiveView dala.exs parses with default bundle id and existing keys", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.liveview_generate("lv_test", tmp)
+      config = Config.Reader.read!(Path.join(dir, "dala.exs"))
+
+      dev = config[:dala_dev]
+      assert is_binary(dev[:dala_dir])
+      assert is_binary(dev[:elixir_lib])
+      assert dev[:bundle_id] == "com.example.lv_test"
+
+      dala = config[:dala]
+      assert is_integer(dala[:liveview_port])
+      assert is_binary(dala[:secret_key_base])
+      assert is_binary(dala[:signing_salt])
     end
 
     @tag :integration

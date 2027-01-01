@@ -10,33 +10,45 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
 /**
- * Foreground service that keeps the BEAM node alive when the screen is locked.
+ * Foreground service used by Dala.Platform.Background leases.
  *
- * Started via Dala.Background.keep_alive/0 (via dala_nif's background_keep_alive NIF).
- * Stopped via Dala.Background.stop/0 (via background_stop NIF).
- *
- * A persistent low-priority notification is required by the OS to show a foreground
- * service — this is the price of keeping the process alive while the screen is off.
- * The notification appears in the status bar but makes no sound.
+ * Started/stopped by DalaBridge.backgroundAcquire/backgroundRelease, which are
+ * called by the native NIF when Elixir acquires/releases a lease. The service
+ * displays an ongoing notification while active. It does not use silent audio.
  */
 class BeamForegroundService : Service() {
 
     companion object {
-        private const val NOTIF_ID      = 9820
-        private const val CHANNEL_ID    = "dala_beam_fg"
+        private const val NOTIF_ID = 9820
+        private const val CHANNEL_ID = "dala_beam_fg"
         const val ACTION_START = "dala.beam.START"
-        const val ACTION_STOP  = "dala.beam.STOP"
+        const val ACTION_STOP = "dala.beam.STOP"
+        const val EXTRA_NAME = "name"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_BODY = "body"
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopForeground(true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        ensureChannel()
-        startForeground(NOTIF_ID, buildNotification())
-        return START_STICKY
+
+        val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { appName() }
+        val body = intent?.getStringExtra(EXTRA_BODY).orEmpty().ifBlank { "Running in background" }
+
+        try {
+            ensureChannel()
+            startForeground(NOTIF_ID, buildNotification(title, body))
+        } catch (e: Exception) {
+            // Synchronous start failure: stop cleanly so no orphan notification remains.
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -46,20 +58,24 @@ class BeamForegroundService : Service() {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "Background", NotificationManager.IMPORTANCE_LOW)
+                    NotificationChannel(CHANNEL_ID, "Background work", NotificationManager.IMPORTANCE_LOW)
                 )
             }
         }
     }
 
-    private fun buildNotification(): Notification {
-        val appName = try {
+    private fun appName(): String =
+        try {
             packageManager.getApplicationLabel(applicationInfo).toString()
-        } catch (_: Exception) { "<%= display_name %>" }
+        } catch (_: Exception) {
+            "<%= display_name %>"
+        }
+
+    private fun buildNotification(title: String, body: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(appName)
-            .setContentText("Running in background")
+            .setContentTitle(title)
+            .setContentText(body)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()

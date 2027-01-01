@@ -18,8 +18,8 @@ else()
 endif()
 
 # ── Rust native bridge (BEAM launcher + NIFs) ─────────────────────────────
-# Locate the Android NDK toolchain and cross-compile the Rust static libs for
-# the current ABI. They are linked into this library below.
+# Cross-compile the Rust static libs for the current ABI at CMake configure
+# time, then link them into the JNI shared library below.
 if(CMAKE_HOST_APPLE)
     set(NDK_HOST "darwin-x86_64")
 else()
@@ -28,36 +28,107 @@ endif()
 set(NDK_BIN_DIR "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/${NDK_HOST}/bin")
 set(RUST_LINKER "${NDK_BIN_DIR}/${RUST_LINKER_CLANG}")
 
-find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
+find_program(CARGO_EXECUTABLE cargo HINTS "$ENV{HOME}/.cargo/bin")
+if(NOT CARGO_EXECUTABLE)
+    message(FATAL_ERROR
+        "Dala Android build: cargo not found. Install Rust (https://rustup.rs) and ensure cargo is on PATH.\n"
+        "  ABI: ${ANDROID_ABI}\n"
+        "  Searched: PATH and $ENV{HOME}/.cargo/bin")
+endif()
 
-set(DALA_NIF_LIB "${DALA_DIR}/target/${RUST_TARGET}/release/libdala_nif.a")
-set(DALA_BEAM_LIB "${DALA_DIR}/android/jni/rust/target/${RUST_TARGET}/release/libdala_beam.a")
+if(NOT EXISTS "${RUST_LINKER}")
+    message(FATAL_ERROR
+        "Dala Android build: Android NDK linker not found for ABI ${ANDROID_ABI}.\n"
+        "  Expected: ${RUST_LINKER}\n"
+        "  NDK: ${CMAKE_ANDROID_NDK}\n"
+        "Fix: install Android NDK (via Android SDK Manager) and ensure CMAKE_ANDROID_NDK is set by Gradle.")
+endif()
+
+# Keep Rust outputs in one explicit target dir so expected paths are stable.
+set(DALA_CARGO_TARGET_DIR "${DALA_DIR}/target")
+set(DALA_RUSTFLAGS "-C link-arg=-Wl,-z,max-page-size=16384")
+
+set(DALA_NIF_LIB "${DALA_CARGO_TARGET_DIR}/${RUST_TARGET}/release/libdala_nif.a")
+set(DALA_BEAM_LIB "${DALA_CARGO_TARGET_DIR}/${RUST_TARGET}/release/libdala_beam.a")
 
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env
-        "CARGO_TARGET_DIR=${DALA_DIR}/target"
+        "CARGO_TARGET_DIR=${DALA_CARGO_TARGET_DIR}"
         "CARGO_TARGET_${RUST_TARGET_ENV}_LINKER=${RUST_LINKER}"
+        "RUSTFLAGS=${DALA_RUSTFLAGS}"
         "${CARGO_EXECUTABLE}" build --manifest-path "${DALA_DIR}/native/dala_nif/Cargo.toml" --target "${RUST_TARGET}" --release --lib
     WORKING_DIRECTORY "${DALA_DIR}"
     RESULT_VARIABLE DALA_NIF_BUILD_RESULT
+    OUTPUT_VARIABLE DALA_NIF_BUILD_OUT
+    ERROR_VARIABLE DALA_NIF_BUILD_ERR
 )
 if(NOT DALA_NIF_BUILD_RESULT EQUAL 0)
-    message(FATAL_ERROR "Failed to build dala_nif for Android (${RUST_TARGET})")
+    message(FATAL_ERROR
+        "Dala Android build: failed to build dala_nif for ${RUST_TARGET} (ABI ${ANDROID_ABI}).\n"
+        "  cargo: ${CARGO_EXECUTABLE}\n"
+        "  manifest: ${DALA_DIR}/native/dala_nif/Cargo.toml\n"
+        "  linker: ${RUST_LINKER}\n"
+        "  target dir: ${DALA_CARGO_TARGET_DIR}\n"
+        "Fix: install the Rust Android target with `rustup target add ${RUST_TARGET}` and verify Android NDK/OpenJDK setup.\n"
+        "---- cargo stdout ----\n${DALA_NIF_BUILD_OUT}\n"
+        "---- cargo stderr ----\n${DALA_NIF_BUILD_ERR}")
+endif()
+if(NOT EXISTS "${DALA_NIF_LIB}")
+    message(FATAL_ERROR
+        "Dala Android build: cargo reported success but libdala_nif.a was not produced.\n"
+        "  Expected: ${DALA_NIF_LIB}\n"
+        "  ABI: ${ANDROID_ABI}\n"
+        "  target: ${RUST_TARGET}\n"
+        "  cargo: ${CARGO_EXECUTABLE}\n"
+        "  target dir: ${DALA_CARGO_TARGET_DIR}\n"
+        "Fix: ensure `rustup target add ${RUST_TARGET}` is installed and re-run the build; confirm DALA_DIR points to the Dala dependency.\n"
+        "---- cargo stdout ----\n${DALA_NIF_BUILD_OUT}\n"
+        "---- cargo stderr ----\n${DALA_NIF_BUILD_ERR}")
 endif()
 
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env
+        "CARGO_TARGET_DIR=${DALA_CARGO_TARGET_DIR}"
         "CARGO_TARGET_${RUST_TARGET_ENV}_LINKER=${RUST_LINKER}"
+        "RUSTFLAGS=${DALA_RUSTFLAGS}"
         "${CARGO_EXECUTABLE}" build --manifest-path "${DALA_DIR}/android/jni/rust/Cargo.toml" --target "${RUST_TARGET}" --release
     WORKING_DIRECTORY "${DALA_DIR}"
     RESULT_VARIABLE DALA_BEAM_BUILD_RESULT
+    OUTPUT_VARIABLE DALA_BEAM_BUILD_OUT
+    ERROR_VARIABLE DALA_BEAM_BUILD_ERR
 )
 if(NOT DALA_BEAM_BUILD_RESULT EQUAL 0)
-    message(FATAL_ERROR "Failed to build dala_beam for Android (${RUST_TARGET})")
+    message(FATAL_ERROR
+        "Dala Android build: failed to build dala_beam for ${RUST_TARGET} (ABI ${ANDROID_ABI}).\n"
+        "  cargo: ${CARGO_EXECUTABLE}\n"
+        "  manifest: ${DALA_DIR}/android/jni/rust/Cargo.toml\n"
+        "  linker: ${RUST_LINKER}\n"
+        "  target dir: ${DALA_CARGO_TARGET_DIR}\n"
+        "Fix: install the Rust Android target with `rustup target add ${RUST_TARGET}` and verify Android NDK/OpenJDK setup.\n"
+        "---- cargo stdout ----\n${DALA_BEAM_BUILD_OUT}\n"
+        "---- cargo stderr ----\n${DALA_BEAM_BUILD_ERR}")
+endif()
+if(NOT EXISTS "${DALA_BEAM_LIB}")
+    message(FATAL_ERROR
+        "Dala Android build: cargo reported success but libdala_beam.a was not produced.\n"
+        "  Expected: ${DALA_BEAM_LIB}\n"
+        "  ABI: ${ANDROID_ABI}\n"
+        "  target: ${RUST_TARGET}\n"
+        "  cargo: ${CARGO_EXECUTABLE}\n"
+        "  target dir: ${DALA_CARGO_TARGET_DIR}\n"
+        "Fix: ensure `rustup target add ${RUST_TARGET}` is installed and re-run the build; confirm DALA_DIR points to the Dala dependency.\n"
+        "---- cargo stdout ----\n${DALA_BEAM_BUILD_OUT}\n"
+        "---- cargo stderr ----\n${DALA_BEAM_BUILD_ERR}")
 endif()
 
 add_library(<%= lib_name %> SHARED
     beam_jni.c
+)
+
+# Android 16KB page size compatibility (required for Android 15+ devices).
+target_link_options(<%= lib_name %> PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
 )
 
 target_include_directories(<%= lib_name %> PRIVATE

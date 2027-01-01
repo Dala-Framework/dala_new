@@ -149,7 +149,7 @@ import androidx.lifecycle.LifecycleOwner
  * no main-thread dispatch needed for state writes.
  *
  * Tap events: Compose onClick calls nativeSendTap(handle), which routes
- * to dala_send_tap() in dala_nif.c and sends {:tap, tag} to the registered PID.
+ * through the native UI event bridge and delivers the event to the registered screen.
  */
 /**
  * Holds the rendered tree and the nav transition to animate.
@@ -721,27 +721,48 @@ object DalaBridge {
         audioPlayer?.setVolume(vol, vol)
     }
 
-    // ── Background keep-alive ─────────────────────────────────────────────
+    // ── Background execution (foreground service lease) ──────────────────
     @JvmStatic
-    fun background_keep_alive() {
-        val activity = activityRef?.get() ?: return
-        val intent = Intent(activity, BeamForegroundService::class.java).apply {
-            action = BeamForegroundService.ACTION_START
-        }
-        if (Build.VERSION.SDK_INT >= 26) {
-            activity.startForegroundService(intent)
-        } else {
-            activity.startService(intent)
+    fun backgroundAcquire(name: String, title: String, body: String): String {
+        val activity = activityRef?.get() ?: return "error:not_configured"
+        return try {
+            val intent = Intent(activity, BeamForegroundService::class.java).apply {
+                action = BeamForegroundService.ACTION_START
+                putExtra(BeamForegroundService.EXTRA_NAME, name)
+                putExtra(BeamForegroundService.EXTRA_TITLE, title)
+                putExtra(BeamForegroundService.EXTRA_BODY, body)
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                activity.startForegroundService(intent)
+            } else {
+                activity.startService(intent)
+            }
+            "ok"
+        } catch (e: SecurityException) {
+            Log.e(TAG, "backgroundAcquire permission denied: ${e.message}")
+            "error:permission_denied"
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "backgroundAcquire unavailable: ${e.message}")
+            "error:unavailable"
+        } catch (e: Exception) {
+            Log.e(TAG, "backgroundAcquire failed: ${e.message}")
+            "error:unavailable"
         }
     }
 
     @JvmStatic
-    fun background_stop() {
-        val activity = activityRef?.get() ?: return
-        val intent = Intent(activity, BeamForegroundService::class.java).apply {
-            action = BeamForegroundService.ACTION_STOP
+    fun backgroundRelease(): String {
+        val activity = activityRef?.get() ?: return "error:not_configured"
+        return try {
+            val intent = Intent(activity, BeamForegroundService::class.java).apply {
+                action = BeamForegroundService.ACTION_STOP
+            }
+            activity.startService(intent)
+            "ok"
+        } catch (e: Exception) {
+            Log.e(TAG, "backgroundRelease failed: ${e.message}")
+            "error:unavailable"
         }
-        activity.startService(intent)
     }
 
     // ── Storage ───────────────────────────────────────────────────────────

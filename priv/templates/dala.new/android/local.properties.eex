@@ -1,6 +1,11 @@
 # local.properties — machine-specific paths, NOT committed to version control.
 # Android SDK path (set automatically by Android Studio):
 # sdk.dir=/path/to/android/sdk
+#
+# Toolchain notes:
+# - Use OpenJDK 17 or 21 (LTS). AGP 8.2.x requires JDK 17+; JDK 21 needs Gradle 8.5+.
+# - If you see Android SDK package.xml / "inconsistent location" warnings, fix duplicate
+#   SDK platform installs in Android SDK Manager (e.g. duplicate android-37.0 packages).
 
 # Dala build paths — configured by `mix dala.install`:
 dala.otp_release=/path/to/otp

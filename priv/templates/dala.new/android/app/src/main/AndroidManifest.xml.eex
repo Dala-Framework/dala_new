@@ -33,7 +33,7 @@
     <!-- Haptic feedback -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Background keep-alive (Dala.Background) -->
+    <!-- Background execution foreground service (Dala.Platform.Background) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
         android:minSdkVersion="34" />
@@ -85,7 +85,7 @@
         <receiver android:name=".NotificationReceiver"
             android:exported="false" />
 
-        <!-- Background keep-alive foreground service (Dala.Background) -->
+        <!-- Background execution foreground service (Dala.Platform.Background) -->
         <service android:name=".BeamForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

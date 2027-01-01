@@ -148,8 +148,9 @@ defmodule DalaNew.LiveViewPatcher do
   Generates dala.exs config content for a LiveView project.
 
   `port` is the app's derived LiveView port (see `DalaNew.ProjectGenerator.liveview_port/1`).
+  `bundle_id` is the generated app bundle identifier used by dala_dev tooling.
   """
-  def dala_exs_content(dala_exs_dala_dir, dala_exs_elixir_lib, port \\ 4200) do
+  def dala_exs_content(dala_exs_dala_dir, dala_exs_elixir_lib, port \\ 4200, bundle_id \\ "com.example.app") do
     secret_key_base = generate_secret_key_base()
     signing_salt = generate_signing_salt()
 
@@ -169,7 +170,10 @@ defmodule DalaNew.LiveViewPatcher do
       # Optional — dala_dev auto-detects the Elixir lib dir from the running
       # installation when this is absent or stale. Uncomment to pin an explicit
       # path (e.g. ~/.local/share/mise/installs/elixir/1.19.5-otp-28/lib).
-      elixir_lib: #{dala_exs_elixir_lib}
+      elixir_lib: #{dala_exs_elixir_lib},
+
+      # Bundle identifier used by dala_dev tooling (for example mix dala.battery_bench).
+      bundle_id: "#{bundle_id}"
 
     config :dala,
       # Derived from the bundle id at generation time so installed apps don't collide.

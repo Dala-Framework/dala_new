@@ -1,6 +1,7 @@
 buildscript {
     repositories { google(); mavenCentral() }
     dependencies {
+        // AGP 8.2.x requires OpenJDK 17+. For OpenJDK 21, use Gradle 8.5+.
         classpath 'com.android.tools.build:gradle:8.2.0'
         classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'
     }

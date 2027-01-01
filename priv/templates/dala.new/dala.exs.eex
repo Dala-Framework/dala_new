@@ -7,7 +7,10 @@ config :dala_dev,
   # Optional — dala_dev auto-detects the Elixir lib dir from the running
   # installation when this is absent or stale. Uncomment to pin an explicit path
   # (e.g. ~/.local/share/mise/installs/elixir/1.19.5-otp-28/lib).
-  elixir_lib: <%= dala_exs_elixir_lib %>
+  elixir_lib: <%= dala_exs_elixir_lib %>,
+
+  # Bundle identifier used by dala_dev tooling (for example mix dala.battery_bench).
+  bundle_id: "<%= bundle_id %>"
 
 config :dala,
   # Dala framework configuration (uncomment an option to override its default).
