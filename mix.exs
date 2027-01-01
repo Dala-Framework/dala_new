@@ -5,7 +5,7 @@
 defmodule DalaNew.MixProject do
   use Mix.Project
 
-  @version "0.14.2"
+  @version "0.15.0"
 
   @description """
   Project generator for the Dala mobile framework.

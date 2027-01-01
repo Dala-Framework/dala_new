@@ -57,18 +57,18 @@ the native template.
 ### Requirement: LiveView wiring boots with dala 0.12.0
 
 Generated LiveView bridge files (`DalaScreen`, `DalaApp`, Erlang bootstrap,
-JavaScript hook, layout bridge element) SHALL use dala 0.12.0 public APIs and
+JavaScript hook, layout bridge element) SHALL use dala 0.20.0 public APIs and
 start a Phoenix endpoint plus the Dala WebView screen on the derived port.
 
 #### Scenario: Generated LiveView project compiles
 
-- **WHEN** a generated LiveView project is compiled with local dala 0.12.0 and dala_dev 0.5.0 path dependencies
-- **THEN** `mix compile` succeeds and the generated `DalaScreen`, `DalaApp`, and Erlang entry modules reference existing dala 0.12.0 APIs
+- **WHEN** a generated LiveView project is compiled with local dala 0.20.0 and dala_dev 0.14.1 path dependencies
+- **THEN** `mix compile` succeeds and the generated `DalaScreen`, `DalaApp`, and Erlang entry modules reference existing dala 0.20.0 APIs
 
 #### Scenario: Next steps avoid stale configuration guidance
 
 - **WHEN** `mix dala.new my_app --liveview` prints post-generation instructions
-- **THEN** instructions refer to configuring `dala.exs` via dala_dev 0.5.0 semantics, creating/migrating the database, building assets, and running `mix dala.deploy --native` for the protocol v4 native rebuild
+- **THEN** instructions refer to configuring `dala.exs` via dala_dev 0.14.1 semantics, creating/migrating the database, building assets, and running `mix dala.deploy --native` for the protocol v4 native rebuild
 
 ### Requirement: LiveView generation honors template variants
 

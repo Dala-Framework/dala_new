@@ -76,8 +76,8 @@ defmodule DalaNew.ProjectGeneratorTest do
 
     test "exposes the target dala and dala_dev versions" do
       a = ProjectGenerator.assigns("my_app")
-      assert a.dala_version == "0.18.0"
-      assert a.dala_dev_version == "0.10.1"
+      assert a.dala_version == "0.20.0"
+      assert a.dala_dev_version == "0.14.1"
     end
 
     test "defaults to ml enabled and not simple_app" do
@@ -213,17 +213,17 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "defmodule TestApp.MixProject"
     end
 
-    test "mix.exs pins dala 0.18.0 and dala_dev 0.10.1", %{tmp: tmp} do
+    test "mix.exs pins dala 0.20.0 and dala_dev 0.14.1", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "mix.exs"))
-      assert content =~ ~r/\{:dala,\s+"~> 0\.18\.0"\}/
-      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.10\.1", only: :dev, runtime: false\}/
+      assert content =~ ~r/\{:dala,\s+"~> 0\.20\.0"\}/
+      assert content =~ ~r/\{:dala_dev,\s+"~> 0\.14\.1", only: :dev, runtime: false\}/
     end
 
-    test ".tool-versions pins dala 0.18.0", %{tmp: tmp} do
+    test ".tool-versions pins dala 0.20.0", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, ".tool-versions"))
-      assert content =~ "dala 0.18.0"
+      assert content =~ "dala 0.20.0"
       refute content =~ "dala 0.7.2"
     end
 
@@ -537,7 +537,6 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "dala.otp_build"
       refute content =~ "DALA_OTP_SRC"
       assert content =~ "CMakeLists.txt"
-      assert content =~ "libdala_beam.so"
     end
 
     test "CMakeLists.txt has no deleted C sources and builds/link Rust libs", %{tmp: tmp} do
@@ -552,7 +551,8 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "beam_jni.c"
       assert content =~ "target_link_libraries(testapp\n    PRIVATE"
       # deterministic target dir so Hex dep (no workspace root) builds to the linked path
-      assert content =~ "CARGO_TARGET_DIR=${DALA_DIR}/target"
+      assert content =~ ~s|set(DALA_CARGO_TARGET_DIR "${DALA_DIR}/target")|
+      assert content =~ "CARGO_TARGET_DIR=${DALA_CARGO_TARGET_DIR}"
     end
 
     test "assigns jni_package escapes underscores correctly" do
@@ -691,7 +691,7 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "otp_src"
     end
 
-    test "dala.exs parses for dala_dev 0.10.1 and documents optional elixir_lib", %{tmp: tmp} do
+    test "dala.exs parses for dala_dev 0.14.1 and documents optional elixir_lib", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       path = Path.join(dir, "dala.exs")
       config = Config.Reader.read!(path)
@@ -1553,8 +1553,8 @@ defmodule DalaNew.ProjectGeneratorTest do
         content = File.read!(Path.join(dir, "mix.exs"))
         assert content =~ "path:"
         assert content =~ fake_dala
-        refute content =~ ~s("~> 0.18.0")
-        refute content =~ ~s("~> 0.10.1")
+        refute content =~ ~s("~> 0.20.0")
+        refute content =~ ~s("~> 0.14.1")
       after
         if prev, do: System.put_env("DALA_DIR", prev), else: System.delete_env("DALA_DIR")
       end

@@ -30,7 +30,7 @@ mix dala.install      # first-run setup (OTP runtime, icons, dala.exs)
 mix dala.deploy --native
 ```
 
-Generated projects target **dala 0.18.0** and **dala_dev 0.10.1** (or local
+Generated projects target **dala 0.20.0** and **dala_dev 0.14.1** (or local
 checkouts with `--local`). After upgrading Dala, rebuild native + BEAMs together:
 
 ```bash

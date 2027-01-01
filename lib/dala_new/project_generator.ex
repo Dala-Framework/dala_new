@@ -5,8 +5,8 @@
 defmodule DalaNew.ProjectGenerator do
   @executable_files ["ios/build.sh"]
   @executable_static ["android/gradlew"]
-  @dala_version "0.18.0"
-  @dala_dev_version "0.10.1"
+  @dala_version "0.20.0"
+  @dala_dev_version "0.14.1"
 
   @moduledoc """
     Generates a new Dala project from EEx templates in `priv/templates/dala.new/`.
