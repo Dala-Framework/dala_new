@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.2]
+
+### Fixed
+
+- Hardened generated Android JNI CMake template for 16 KB page-size compatibility: Rust Android builds now pass both `max-page-size=16384` and `common-page-size=16384` linker settings (matching the existing app shared-library link flags), reducing misalignment risk for template-owned native artifacts (`lib<app>.so`).
+- Documented scope in the template: Erlang/OTP prebuilts from `DALA_ANDROID_OTP_RELEASE` and third-party AAR native libraries are outside `dala_new` control and must be 16 KB-aligned by their producers.
+
 ## [0.14.1]
 
 ### Added

@@ -45,8 +45,9 @@ if(NOT EXISTS "${RUST_LINKER}")
 endif()
 
 # Keep Rust outputs in one explicit target dir so expected paths are stable.
+# 16 KB page-size linker settings are required for Android 15+ 16 KB devices.
 set(DALA_CARGO_TARGET_DIR "${DALA_DIR}/target")
-set(DALA_RUSTFLAGS "-C link-arg=-Wl,-z,max-page-size=16384")
+set(DALA_RUSTFLAGS "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384")
 
 set(DALA_NIF_LIB "${DALA_CARGO_TARGET_DIR}/${RUST_TARGET}/release/libdala_nif.a")
 set(DALA_BEAM_LIB "${DALA_CARGO_TARGET_DIR}/${RUST_TARGET}/release/libdala_beam.a")
@@ -126,6 +127,9 @@ add_library(<%= lib_name %> SHARED
 )
 
 # Android 16KB page size compatibility (required for Android 15+ devices).
+# This aligns the template-built app JNI shared library (lib<%= lib_name %>.so).
+# OTP prebuilts from DALA_ANDROID_OTP_RELEASE and third-party AAR .so files are
+# outside this template's control and must be 16KB-aligned by their producers.
 target_link_options(<%= lib_name %> PRIVATE
     "-Wl,-z,max-page-size=16384"
     "-Wl,-z,common-page-size=16384"

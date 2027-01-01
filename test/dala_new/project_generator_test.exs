@@ -339,6 +339,22 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "/Users/"
     end
 
+    test "CMakeLists.txt configures 16 KB ELF alignment for Android native libs", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
+
+      # Final app shared library link must emit 16 KB-aligned LOAD segments.
+      assert content =~ "target_link_options(testapp PRIVATE"
+      assert content =~ "\"-Wl,-z,max-page-size=16384\""
+      assert content =~ "\"-Wl,-z,common-page-size=16384\""
+
+      # Rust Android builds must also use 16 KB page-size linker settings.
+      assert content =~
+               "set(DALA_RUSTFLAGS \"-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384\")"
+
+      assert content =~ "\"RUSTFLAGS=${DALA_RUSTFLAGS}\""
+    end
+
     test "generates android JNI beam_jni.c", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       assert File.exists?(Path.join(dir, "android/app/src/main/jni/beam_jni.c"))
