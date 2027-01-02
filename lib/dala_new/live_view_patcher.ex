@@ -150,7 +150,12 @@ defmodule DalaNew.LiveViewPatcher do
   `port` is the app's derived LiveView port (see `DalaNew.ProjectGenerator.liveview_port/1`).
   `bundle_id` is the generated app bundle identifier used by dala_dev tooling.
   """
-  def dala_exs_content(dala_exs_dala_dir, dala_exs_elixir_lib, port \\ 4200, bundle_id \\ "com.example.app") do
+  def dala_exs_content(
+        dala_exs_dala_dir,
+        dala_exs_elixir_lib,
+        port \\ 4200,
+        bundle_id \\ "com.example.app"
+      ) do
     secret_key_base = generate_secret_key_base()
     signing_salt = generate_signing_salt()
 
@@ -229,7 +234,7 @@ defmodule DalaNew.LiveViewPatcher do
 
       def start do
         Dala.Platform.NativeLogger.install()
-#{if ml_enabled, do: "\n        _ = Dala.ML.setup()\n", else: ""}
+    #{if ml_enabled, do: "\n        _ = Dala.ML.setup()\n", else: ""}
 
         # On-device, Mix config files are not loaded — set Phoenix endpoint
         # config explicitly before starting applications so the endpoint knows
@@ -804,37 +809,39 @@ defmodule DalaNew.LiveViewPatcher do
 
     """
     #!/bin/bash
-    # ios/build.sh — Build and deploy #{display_name} to iOS simulator (LiveView mode).
+    # ios/build.sh — Build and deploy #{display_name} to iOS (simulator or device, LiveView mode).
     # Reads paths from environment (set by `mix dala.deploy --native` via dala.exs,
     # or export them manually before running this script directly).
     #
     # Required env vars (set in dala.exs or export manually):
     #   DALA_DIR          — path to dala library repo
     #   DALA_ELIXIR_LIB   — path to Elixir lib dir
-    #   DALA_IOS_OTP_ROOT — iOS OTP runtime root (set automatically by dala_dev OtpDownloader)
+    #   DALA_IOS_OTP_ROOT — iOS OTP runtime root (simulator default; device may use DALA_IOS_DEVICE_OTP_ROOT)
+    # Optional:
+    #   DALA_BUILD_ENV    — ios-simulator (default) or ios-device
+    #   DALA_IOS_SIM_ARCH — auto (default), arm64, or x86_64 (simulator only)
     set -e
     cd "$(dirname "$0")/.."     # project root (contains mix.exs)
 
     # ── Paths ─────────────────────────────────────────────────────────────
     DALA_DIR="${DALA_DIR:?DALA_DIR not set — configure dala.exs}"
     ELIXIR_LIB="${DALA_ELIXIR_LIB:?DALA_ELIXIR_LIB not set — configure dala.exs}"
-    OTP_ROOT="${DALA_IOS_OTP_ROOT:?DALA_IOS_OTP_ROOT not set — run mix dala.install to download OTP}"
+    OTP_ROOT="${DALA_IOS_OTP_ROOT:-${DALA_IOS_DEVICE_OTP_ROOT:-}}"
+    if [ -z "$OTP_ROOT" ]; then
+        echo "ERROR: DALA_IOS_OTP_ROOT (or DALA_IOS_DEVICE_OTP_ROOT for device builds) not set — run mix dala.install to download OTP" >&2
+        exit 1
+    fi
 
     # Auto-detect ERTS version from the OTP runtime root.
     ERTS_VSN=$(ls "$OTP_ROOT" | grep '^erts-' | sort -V | tail -1)
     if [ -z "$ERTS_VSN" ]; then
         echo "ERROR: No erts-* directory found in $OTP_ROOT"
-        echo "       Have you built OTP for iOS simulator?"
+        echo "       Have you built OTP for iOS?"
         exit 1
     fi
 
     BEAMS_DIR="$OTP_ROOT/#{app_name}"
-    SDKROOT=$(xcrun -sdk iphonesimulator --show-sdk-path)
-    CC="xcrun -sdk iphonesimulator cc -arch arm64 -mios-simulator-version-min=17.0 -isysroot $SDKROOT"
-
-    IFLAGS="-I$OTP_ROOT/$ERTS_VSN/include \\
-            -I$OTP_ROOT/$ERTS_VSN/include/aarch64-apple-iossimulator \\
-            -I$DALA_DIR/ios"
+    #{DalaNew.IosBuildSteps.target_resolution()}
 
     LIBS="
       $OTP_ROOT/$ERTS_VSN/lib/libbeam.a
@@ -846,12 +853,14 @@ defmodule DalaNew.LiveViewPatcher do
       $OTP_ROOT/$ERTS_VSN/lib/asn1rt_nif.a
     "
 
-    # ── Find booted simulator ──────────────────────────────────────────────────────
-    if [ -n "$1" ]; then
-        SIM_ID="$1"
-    else
-        SIM_ID=$(xcrun simctl list devices booted -j \\
-            | python3 -c "
+    # ── Find booted simulator (simulator builds only) ──────────────────────────────
+    SIM_ID=""
+    if [ "$DALA_BUILD_ENV_RESOLVED" = "ios-simulator" ]; then
+        if [ -n "${1:-}" ]; then
+            SIM_ID="$1"
+        else
+            SIM_ID=$(xcrun simctl list devices booted -j \\
+                | python3 -c "
     import json,sys
     d=json.load(sys.stdin)
     for sims in d['devices'].values():
@@ -860,13 +869,16 @@ defmodule DalaNew.LiveViewPatcher do
                 print(s['udid'])
                 exit()
     " 2>/dev/null || true)
-    fi
+        fi
 
-    if [ -z "$SIM_ID" ]; then
-        echo "ERROR: No booted simulator found. Boot one in Simulator.app or pass UDID as argument."
-        exit 1
+        if [ -z "$SIM_ID" ]; then
+            echo "ERROR: No booted simulator found. Boot one in Simulator.app or pass UDID as argument."
+            exit 1
+        fi
+        echo "=== Target simulator: $SIM_ID ==="
+    else
+        echo "=== Target iOS device build (arm64) ==="
     fi
-    echo "=== Target simulator: $SIM_ID ==="
 
     # ── Compile Erlang/Elixir ──────────────────────────────────────────────────────
     echo "=== Compiling Erlang/Elixir ==="
@@ -1105,9 +1117,10 @@ defmodule DalaNew.LiveViewPatcher do
     cp ios/Info.plist "$APP/"
     if [ -d "ios/Assets.xcassets/AppIcon.appiconset" ]; then
         ACTOOL_PLIST=$(mktemp /tmp/actool_XXXXXX.plist)
+        ACTOOL_PLATFORM="$APPLE_PLATFORM"
         xcrun actool ios/Assets.xcassets \\
             --compile "$APP" \\
-            --platform iphonesimulator \\
+            --platform "$ACTOOL_PLATFORM" \\
             --minimum-deployment-target 17.0 \\
             --app-icon AppIcon \\
             --output-partial-info-plist "$ACTOOL_PLIST" \\
@@ -1116,10 +1129,14 @@ defmodule DalaNew.LiveViewPatcher do
         rm -f "$ACTOOL_PLIST"
     fi
 
-    echo "=== Installing on simulator $SIM_ID ==="
-    xcrun simctl install "$SIM_ID" "$APP"
-
-    echo "=== Installing complete ==="
+    if [ "$DALA_BUILD_ENV_RESOLVED" = "ios-simulator" ]; then
+        echo "=== Installing on simulator $SIM_ID ==="
+        xcrun simctl install "$SIM_ID" "$APP"
+        echo "=== Installing complete ==="
+    else
+        echo "=== iOS device app bundle ready: $APP ==="
+        echo "Deploy/sign with your device workflow (mix dala.deploy --native or Xcode signing tooling)."
+    fi
     """
   end
 
@@ -1232,7 +1249,6 @@ defmodule DalaNew.LiveViewPatcher do
     (Enum.take(lines, insert_at) ++ [""] ++ hook_lines ++ Enum.drop(lines, insert_at))
     |> Enum.join("\n")
   end
-
 
   def simple_home_live_content(module_name, _app_name) do
     """

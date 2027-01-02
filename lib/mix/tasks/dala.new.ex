@@ -55,6 +55,17 @@ defmodule Mix.Tasks.Dala.New do
                              `../dala_dev`. Also pre-fills `dala.exs` with real paths
                              so `mix dala.install` skips path configuration prompts.
 
+  ## Android ABI / OTP inputs (generated projects)
+
+    Generated Android builds select ABIs from `DALA_ANDROID_ABIS` / `dala.android_abis`
+    (default: `arm64-v8a,armeabi-v7a`; emulator: `x86_64`). Provide matching OTP
+    runtime paths per selected ABI:
+
+    * `DALA_ANDROID_OTP_RELEASE` / `dala.otp_release` (arm64-v8a)
+    * `DALA_ANDROID_OTP_RELEASE_ARM32` / `dala.otp_release_arm32` (armeabi-v7a)
+    * `DALA_ANDROID_OTP_RELEASE_X86_64` / `dala.otp_release_x86_64` (x86_64)
+    * `DALA_ANDROID_OTP_RELEASE_X86` / `dala.otp_release_x86` (x86)
+
   ## What gets generated (native mode, default)
 
       APP_NAME/

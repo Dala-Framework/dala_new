@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0]
+
+### Changed
+
+- Generated iOS build scripts (native and LiveView) now resolve `DALA_BUILD_ENV` (`ios-simulator` default, or `ios-device`) and simulator arch (`DALA_IOS_SIM_ARCH`, host default), with matching SDK/clang/Swift target/OTP include selection, actionable missing-OTP-include errors, and target-aware Rust staticlib builds via `dala/ios/rust/build_ios.sh`.
+- Generated Android Gradle/CMake templates now support selectable ABIs via `DALA_ANDROID_ABIS` / `dala.android_abis` (default `arm64-v8a,armeabi-v7a`; emulator `x86_64`/`x86` supported), with per-ABI OTP runtime inputs, NDK host-prebuilt/linker discovery, clear unsupported-ABI/missing-OTP errors, and preserved 16 KB ELF alignment settings.
+- Updated generator help text, template comments, and tests for the new iOS/Android build-target selection inputs.
+
 ## [0.15.0]
 
 ### Changed

@@ -18,17 +18,33 @@ if (javaMajor > 21) {
 
 // ── Dala path config ───────────────────────────────────────────────────
 // Reads from android/local.properties, falls back to environment variables.
+// ABI selection: DALA_ANDROID_ABIS / dala.android_abis (comma-separated)
+//   default: arm64-v8a,armeabi-v7a (physical devices)
+//   emulator: x86_64 (or x86)
+// OTP inputs per ABI: DALA_ANDROID_OTP_RELEASE (arm64-v8a),
+//   DALA_ANDROID_OTP_RELEASE_ARM32, DALA_ANDROID_OTP_RELEASE_X86_64, DALA_ANDROID_OTP_RELEASE_X86
 def localProps = new Properties()
 def localPropsFile = rootProject.file('local.properties')
 if (localPropsFile.exists()) localProps.load(localPropsFile.newDataInputStream())
 
-def dalaOtpRelease     = localProps.getProperty('dala.otp_release',      System.getenv('DALA_ANDROID_OTP_RELEASE')      ?: '')
+def dalaAndroidAbis = (localProps.getProperty('dala.android_abis', System.getenv('DALA_ANDROID_ABIS') ?: 'arm64-v8a,armeabi-v7a')
+        .split(',')
+        .collect { it.trim() }
+        .findAll { it })
+if (dalaAndroidAbis.isEmpty()) {
+    throw new GradleException("DALA_ANDROID_ABIS/dala.android_abis must include at least one ABI (supported: arm64-v8a, armeabi-v7a, x86_64, x86)")
+}
+
+def dalaOtpRelease      = localProps.getProperty('dala.otp_release',       System.getenv('DALA_ANDROID_OTP_RELEASE')       ?: '')
 def dalaOtpReleaseArm32 = localProps.getProperty('dala.otp_release_arm32', System.getenv('DALA_ANDROID_OTP_RELEASE_ARM32') ?: dalaOtpRelease)
+def dalaOtpReleaseX86_64 = localProps.getProperty('dala.otp_release_x86_64', System.getenv('DALA_ANDROID_OTP_RELEASE_X86_64') ?: '')
+def dalaOtpReleaseX86  = localProps.getProperty('dala.otp_release_x86',   System.getenv('DALA_ANDROID_OTP_RELEASE_X86')   ?: '')
 def dalaDir             = localProps.getProperty('dala.dala_dir',           System.getenv('DALA_DIR')                       ?: '')
 
-// Auto-detect ERTS version from the OTP release directory (arm64 is canonical).
-def ertsVsn = new File(dalaOtpRelease).listFiles()
-    ?.find { it.name.startsWith('erts-') }?.name ?: 'erts-16.3'
+// Auto-detect ERTS version from a selected OTP release directory (prefers arm64).
+def otpReleaseForErts = [dalaOtpRelease, dalaOtpReleaseArm32, dalaOtpReleaseX86_64, dalaOtpReleaseX86].find { it }
+def ertsVsn = otpReleaseForErts ? (new File(otpReleaseForErts).listFiles()
+    ?.find { it.name.startsWith('erts-') }?.name ?: 'erts-16.3') : 'erts-16.3'
 
 android {
     namespace '<%= bundle_id %>'
@@ -41,13 +57,15 @@ android {
         versionCode 1
         versionName "1.0"
 
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        ndk { abiFilters(*dalaAndroidAbis) }
 
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_STL=c++_static",
                           "-DOTP_RELEASE=${dalaOtpRelease}",
                           "-DOTP_RELEASE_ARM32=${dalaOtpReleaseArm32}",
+                          "-DOTP_RELEASE_X86_64=${dalaOtpReleaseX86_64}",
+                          "-DOTP_RELEASE_X86=${dalaOtpReleaseX86}",
                           "-DERTS_VSN=${ertsVsn}",
                           "-DDALA_DIR=${dalaDir}"
             }

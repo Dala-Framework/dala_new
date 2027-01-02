@@ -208,14 +208,22 @@ defmodule DalaNew.LiveViewGenerator do
          # 6. Patch mix.exs to include src/ in erlc_paths
          :ok <- patch_mix_exs_erlc(project_dir),
          # 7. Write dala.exs with liveview_port
-         :ok <- write_dala_exs(project_dir, a.dala_exs_dala_dir, a.dala_exs_elixir_lib, port, a.bundle_id),
+         :ok <-
+           write_dala_exs(
+             project_dir,
+             a.dala_exs_dala_dir,
+             a.dala_exs_elixir_lib,
+             port,
+             a.bundle_id
+           ),
          # 7b. Patch Phoenix's config files so `mix phx.server` uses the same
          #     port as the on-device runtime in dala_app.ex.
          :ok <- patch_config_ports(project_dir, port),
          # 8. Write .gitignore entry for dala.exs (append if file exists)
          :ok <- patch_gitignore(project_dir),
          # 9. Generate variant-aware LiveView starter content.
-         :ok <- generate_liveview_starter(project_dir, app_name, module_name, simple_app, ml_enabled) do
+         :ok <-
+           generate_liveview_starter(project_dir, app_name, module_name, simple_app, ml_enabled) do
       # 10. Overwrite ios/build.sh with the LiveView-specific version
       overwrite_liveview_build_sh(project_dir, app_name, module_name)
     end
@@ -285,7 +293,6 @@ defmodule DalaNew.LiveViewGenerator do
     Mix.shell().info([:green, "* create ", :reset, path])
     :ok
   end
-
 
   # phx.new emits Endpoint http port 4000 in dev.exs, 4002 in test.exs, and a
   # `PORT` env var defaulting to "4000" in runtime.exs. Dala's LiveView mode

@@ -83,6 +83,7 @@ defmodule DalaNew.ProjectGenerator do
     {dala_dep, dala_dev_dep, dala_exs_dala_dir, dala_exs_elixir_lib} = resolve_deps(opts)
 
     ios_native_compile_link = DalaNew.IosBuildSteps.native_compile_and_link(display_name)
+    ios_target_setup = DalaNew.IosBuildSteps.target_resolution()
     simple_app = Keyword.get(opts, :simple_app, false)
     ml_enabled = resolve_ml_enabled(opts, simple_app)
 
@@ -102,6 +103,7 @@ defmodule DalaNew.ProjectGenerator do
       dala_exs_dala_dir: dala_exs_dala_dir,
       dala_exs_elixir_lib: dala_exs_elixir_lib,
       ios_native_compile_link: ios_native_compile_link,
+      ios_target_setup: ios_target_setup,
       liveview_port: liveview_port,
       simple_app: simple_app,
       ml_enabled: ml_enabled
@@ -293,8 +295,10 @@ defmodule DalaNew.ProjectGenerator do
 
     templates_root()
     |> find_templates()
-    |> Enum.filter(&platform_included?(&1, templates_root(), no_ios, no_android))
-    |> Enum.filter(&template_variant_included?(&1, templates_root(), opts))
+    |> Enum.filter(fn path ->
+      platform_included?(path, templates_root(), no_ios, no_android) and
+        template_variant_included?(path, templates_root(), opts)
+    end)
     |> Enum.each(fn template_path ->
       rel = Path.relative_to(template_path, templates_root())
       dest_rel = expand_path(rel, assigns)

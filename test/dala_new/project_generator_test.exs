@@ -355,6 +355,26 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "\"RUSTFLAGS=${DALA_RUSTFLAGS}\""
     end
 
+    test "CMakeLists.txt supports 4 Android ABIs with explicit mapping and errors", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
+
+      for abi <- ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"] do
+        assert content =~ abi
+      end
+
+      assert content =~ "OTP_RELEASE_X86_64"
+      assert content =~ "OTP_RELEASE_X86"
+      assert content =~ "x86_64-linux-android"
+      assert content =~ "i686-linux-android"
+      assert content =~ "x86_64-linux-android28-clang"
+      assert content =~ "i686-linux-android28-clang"
+      assert content =~ "unsupported ABI"
+      assert content =~ "missing OTP runtime path for ABI"
+      assert content =~ "could not find NDK clang linker for ABI"
+      assert content =~ "DALA_ANDROID_ABIS / dala.android_abis"
+    end
+
     test "generates android JNI beam_jni.c", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       assert File.exists?(Path.join(dir, "android/app/src/main/jni/beam_jni.c"))
@@ -397,7 +417,10 @@ defmodule DalaNew.ProjectGeneratorTest do
 
       service =
         File.read!(
-          Path.join(dir, "android/app/src/main/java/com/example/test_app/BeamForegroundService.kt")
+          Path.join(
+            dir,
+            "android/app/src/main/java/com/example/test_app/BeamForegroundService.kt"
+          )
         )
 
       assert bridge =~ "fun backgroundAcquire(name: String, title: String, body: String): String"
@@ -539,6 +562,20 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "CMakeLists.txt"
     end
 
+    test "app/build.gradle supports ABI selection and ABI-specific OTP inputs", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "android/app/build.gradle"))
+
+      assert content =~ "dala.android_abis"
+      assert content =~ "DALA_ANDROID_ABIS"
+      assert content =~ "arm64-v8a,armeabi-v7a"
+      assert content =~ "abiFilters(*dalaAndroidAbis)"
+      assert content =~ "-DOTP_RELEASE_X86_64=${dalaOtpReleaseX86_64}"
+      assert content =~ "-DOTP_RELEASE_X86=${dalaOtpReleaseX86}"
+      assert content =~ "DALA_ANDROID_OTP_RELEASE_X86_64"
+      assert content =~ "DALA_ANDROID_OTP_RELEASE_X86"
+    end
+
     test "CMakeLists.txt has no deleted C sources and builds/link Rust libs", %{tmp: tmp} do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "android/app/src/main/jni/CMakeLists.txt"))
@@ -611,9 +648,12 @@ defmodule DalaNew.ProjectGeneratorTest do
 
       assert content =~ ~s("$BUILD_DIR/DalaBinaryProtocol.o" \\)
       assert content =~ "libdala_beam_ios.a"
-      assert content =~ "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "libdala_nif.a"
       assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
       assert content =~ "arm64-apple-ios17.0-simulator"
+      assert content =~ "x86_64-apple-ios17.0-simulator"
+      assert content =~ "DALA_BUILD_ENV"
+      assert content =~ "DALA_IOS_SIM_ARCH"
       assert content =~ DalaNew.IosBuildSteps.native_compile_and_link("TestApp")
     end
 
@@ -621,13 +661,14 @@ defmodule DalaNew.ProjectGeneratorTest do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       content = File.read!(Path.join(dir, "ios/build.sh"))
 
-      # Beam launcher staticlib (existing)
-      assert content =~ "ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a"
+      # Beam launcher staticlib (target-aware)
+      assert content =~ "ios/rust/target/$RUST_IOS_TARGET/release/libdala_beam_ios.a"
       assert content =~ "$RUST_IOS_LIB"
 
       # Dala NIF staticlib must resolve crate-local cargo target path (standalone crate)
-      assert content =~ "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "native/dala_nif/target/$RUST_IOS_TARGET/release/libdala_nif.a"
       assert content =~ "native/dala_nif/target/release/libdala_nif.a"
+
       refute content =~
                ~s{RUST_NIF_LIB=$(ls "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)}
 
@@ -636,7 +677,11 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "$NIF_FORCE_LOAD_ARGS"
       assert content =~ "ERROR: Missing required Rust staticlib libdala_beam_ios.a"
       assert content =~ "ERROR: Missing required Rust staticlib libdala_nif.a"
-      refute content =~ "cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib 2>/dev/null || true"
+      assert content =~ "ios/rust/build_ios.sh"
+      assert content =~ "--env \"$RUST_IOS_ENV\" --arch \"$RUST_IOS_ARCH\""
+
+      refute content =~
+               "cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib 2>/dev/null || true"
     end
 
     test "build.sh has no removed C/ObjC sources or duplicate Rust symbol stubs", %{tmp: tmp} do
@@ -705,7 +750,9 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "auto-detects"
     end
 
-    test "dala.exs sets default bundle_id from app name and honors DALA_BUNDLE_PREFIX", %{tmp: tmp} do
+    test "dala.exs sets default bundle_id from app name and honors DALA_BUNDLE_PREFIX", %{
+      tmp: tmp
+    } do
       System.delete_env("DALA_BUNDLE_PREFIX")
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
       config = Config.Reader.read!(Path.join(dir, "dala.exs"))
@@ -837,9 +884,48 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert content =~ "Elixir.TestApp.App.beam"
     end
 
+    test "build.sh supports simulator arm64/x86_64 and device target resolution", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      content = File.read!(Path.join(dir, "ios/build.sh"))
+
+      # env/arch resolution
+      assert content =~ "DALA_BUILD_ENV_RESOLVED=\"${DALA_BUILD_ENV:-ios-simulator}\""
+      assert content =~ "DALA_IOS_SIM_ARCH_RESOLVED=\"${DALA_IOS_SIM_ARCH:-auto}\""
+      assert content =~ "x86_64-apple-ios17.0-simulator"
+      assert content =~ "aarch64-apple-iossimulator"
+      assert content =~ "x86_64-apple-iossimulator"
+      assert content =~ "ios-device"
+      assert content =~ "arm64-apple-ios17.0"
+      assert content =~ "aarch64-apple-ios"
+
+      # target-aware rust build
+      assert content =~
+               "bash ios/rust/build_ios.sh --env \"$RUST_IOS_ENV\" --arch \"$RUST_IOS_ARCH\""
+
+      assert content =~ "RUST_IOS_TARGET=\"x86_64-apple-ios\""
+      assert content =~ "RUST_IOS_TARGET=\"aarch64-apple-ios-sim\""
+
+      # missing OTP include fails actionably
+      assert content =~
+               "Missing OTP include dir for $DALA_BUILD_ENV_RESOLVED arch $DALA_IOS_SIM_ARCH_RESOLVED"
+
+      # no hardcoded single-arch compile flags
+      refute content =~ "cc -arch arm64 -mios-simulator-version-min=17.0"
+      refute content =~ "-I$OTP_ROOT/$ERTS_VSN/include/aarch64-apple-iossimulator \\"
+    end
+
+    test "generated ios/build.sh passes bash -n", %{tmp: tmp} do
+      {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
+      path = Path.join(dir, "ios/build.sh")
+      {out, status} = System.cmd("bash", ["-n", path], stderr_to_stdout: true)
+      assert status == 0, "bash -n failed:\n#{out}"
+    end
+
     # ── Default multi-screen starter (no legacy demo screen set) ──────────────
 
-    test "default native generation emits multi-screen starter without legacy demo files", %{tmp: tmp} do
+    test "default native generation emits multi-screen starter without legacy demo files", %{
+      tmp: tmp
+    } do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
       assert File.exists?(Path.join(dir, "lib/test_app/home_screen.ex"))
@@ -848,8 +934,10 @@ defmodule DalaNew.ProjectGeneratorTest do
       assert File.exists?(Path.join(dir, "lib/test_app/ml_screen.ex"))
       refute File.exists?(Path.join(dir, "lib/test_app/info_screen.ex"))
 
-      for legacy <- ~w(audio_screen camera_screen dice_screen list_screen storage_screen text_screen webview_screen db round rounds info_screen) do
-        refute File.exists?(Path.join(dir, "lib/test_app/#{legacy}.ex")), "legacy #{legacy}.ex should not be generated"
+      for legacy <-
+            ~w(audio_screen camera_screen dice_screen list_screen storage_screen text_screen webview_screen db round rounds info_screen) do
+        refute File.exists?(Path.join(dir, "lib/test_app/#{legacy}.ex")),
+               "legacy #{legacy}.ex should not be generated"
       end
     end
 
@@ -894,7 +982,9 @@ defmodule DalaNew.ProjectGeneratorTest do
       refute content =~ "Dala.ML.Burn.configure!("
     end
 
-    test "components and profile screens provide back navigation and real use-case UI", %{tmp: tmp} do
+    test "components and profile screens provide back navigation and real use-case UI", %{
+      tmp: tmp
+    } do
       {:ok, dir} = ProjectGenerator.generate("test_app", tmp)
 
       components = File.read!(Path.join(dir, "lib/test_app/components_screen.ex"))

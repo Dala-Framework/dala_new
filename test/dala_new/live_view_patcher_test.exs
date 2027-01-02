@@ -380,9 +380,12 @@ defmodule DalaNew.LiveViewPatcherTest do
       assert content =~ shared
       assert content =~ "DalaBinaryProtocol.m"
       assert content =~ "libdala_beam_ios.a"
-      assert content =~ "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "libdala_nif.a"
       assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
       assert content =~ "arm64-apple-ios17.0-simulator"
+      assert content =~ "x86_64-apple-ios17.0-simulator"
+      assert content =~ "DALA_BUILD_ENV_RESOLVED"
+      assert content =~ "DALA_IOS_SIM_ARCH"
       assert content =~ "--minimum-deployment-target 17.0"
       refute content =~ "dala_nif.m"
       refute content =~ "dala_beam.m"
@@ -394,17 +397,20 @@ defmodule DalaNew.LiveViewPatcherTest do
     test "builds and force-loads required Rust iOS staticlibs" do
       content = build_sh()
 
-      assert content =~ "ios/rust/target/aarch64-apple-ios-sim/release/libdala_beam_ios.a"
-      assert content =~
-               "native/dala_nif/target/aarch64-apple-ios-sim/release/libdala_nif.a"
+      assert content =~ "ios/rust/target/$RUST_IOS_TARGET/release/libdala_beam_ios.a"
+      assert content =~ "native/dala_nif/target/$RUST_IOS_TARGET/release/libdala_nif.a"
 
       assert content =~ "native/dala_nif/target/release/libdala_nif.a"
+
       refute content =~
                ~s{RUST_NIF_LIB=$(ls "$DALA_DIR/target/aarch64-apple-ios-sim/release/libdala_nif.a" 2>/dev/null | head -1 || true)}
 
       assert content =~ "NIF_FORCE_LOAD_ARGS=\"-Xlinker -force_load -Xlinker $RUST_NIF_LIB\""
       assert content =~ "ERROR: Missing required Rust staticlib libdala_beam_ios.a"
       assert content =~ "ERROR: Missing required Rust staticlib libdala_nif.a"
+      assert content =~ "ios/rust/build_ios.sh"
+      assert content =~ "--env \"$RUST_IOS_ENV\" --arch \"$RUST_IOS_ARCH\""
+
       refute content =~
                "cargo build --manifest-path native/dala_nif/Cargo.toml --target aarch64-apple-ios-sim --release --lib 2>/dev/null || true"
     end
@@ -440,6 +446,35 @@ defmodule DalaNew.LiveViewPatcherTest do
 
       refute content =~ "/tmp/otp-ios-sim",
              "build.sh hardcodes /tmp/otp-ios-sim — should use $BEAMS_DIR"
+    end
+
+    test "resolves iOS simulator/device arch and has no hardcoded arm64-only simulator flags" do
+      content = build_sh()
+      assert content =~ "DALA_BUILD_ENV_RESOLVED=\"${DALA_BUILD_ENV:-ios-simulator}\""
+      assert content =~ "DALA_IOS_SIM_ARCH_RESOLVED=\"${DALA_IOS_SIM_ARCH:-auto}\""
+      assert content =~ "x86_64-apple-ios17.0-simulator"
+      assert content =~ "aarch64-apple-iossimulator"
+      assert content =~ "x86_64-apple-iossimulator"
+      assert content =~ "ios-device"
+      assert content =~ "ios/rust/build_ios.sh --env \"$RUST_IOS_ENV\" --arch \"$RUST_IOS_ARCH\""
+
+      assert content =~
+               "Missing OTP include dir for $DALA_BUILD_ENV_RESOLVED arch $DALA_IOS_SIM_ARCH_RESOLVED"
+
+      refute content =~ "cc -arch arm64 -mios-simulator-version-min=17.0"
+      refute content =~ "-I$OTP_ROOT/$ERTS_VSN/include/aarch64-apple-iossimulator \\"
+    end
+
+    test "generated LiveView ios build.sh passes bash -n" do
+      content = build_sh()
+
+      path =
+        Path.join(System.tmp_dir!(), "dala_lv_build_#{System.unique_integer([:positive])}.sh")
+
+      File.write!(path, content)
+      {out, status} = System.cmd("bash", ["-n", path], stderr_to_stdout: true)
+      File.rm(path)
+      assert status == 0, "bash -n failed:\n#{out}"
     end
 
     test "all runtime-dir uses go through $BEAMS_DIR" do
